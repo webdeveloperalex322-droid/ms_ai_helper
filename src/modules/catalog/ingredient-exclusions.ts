@@ -1,0 +1,206 @@
+/**
+ * Decides whether a product contains something the guest asked to leave out (spec 013).
+ *
+ * "No fish" is often an allergy, so the rules err on the safe side: a group name covers every
+ * way the menu spells its members, a set is judged by the rolls it is made of, and an unknown
+ * composition counts as a violation.
+ */
+
+export interface ProductComposition {
+  name?: string | null;
+  ingredients: unknown;
+  allergens: unknown;
+}
+
+const SALMON = ['лосос', 'сяке', 'семг'];
+const EEL = ['угор', 'угр', 'унаги'];
+const TUNA = ['тунец', 'тунц'];
+const CAVIAR = ['икр', 'масаг', 'тобик'];
+const SHRIMP = ['креветк', 'креветоч', 'эби'];
+// The menu's "краб-микс" is surimi: white fish flavoured as crab.
+const CRAB = ['краб', 'сурими'];
+// Tom yam paste, miso broth and oyster sauce normally contain fish or shellfish. They stay here
+// until the kitchen confirms otherwise (spec 013, Assumptions).
+const BROTHS = ['том ям', 'мисо', 'бонито', 'даси'];
+
+const FISH = [
+  'рыб',
+  ...SALMON,
+  ...EEL,
+  ...TUNA,
+  ...CAVIAR,
+  ...CRAB,
+  ...BROTHS,
+  'форел',
+  // Full forms: the bare stem would also match "кетчуп".
+  'кета',
+  'кеты',
+  'кету',
+  'кетой',
+  'кете',
+  'скумбри',
+  'окун',
+  'сибас',
+  'дорад',
+  'треск',
+  'анчоус',
+];
+
+const SEAFOOD = [
+  'морепродукт',
+  'ракообразн',
+  'моллюск',
+  ...SHRIMP,
+  ...CRAB,
+  ...BROTHS,
+  'кальмар',
+  'осьминог',
+  'миди',
+  'гребеш',
+  'устри',
+  'устричн',
+  'омар',
+  'лангуст',
+];
+
+/** `trigger` is tested against the start of every word of the requested exclusion. */
+const CONCEPTS: { trigger: RegExp; stems: string[] }[] = [
+  { trigger: /^рыб/, stems: FISH },
+  { trigger: /^(морепродукт|морск|ракообразн|моллюск)/, stems: SEAFOOD },
+  { trigger: /^(лосос|семг|сяке)/, stems: SALMON },
+  { trigger: /^(угор|угр|унаги)/, stems: EEL },
+  { trigger: /^(тунец|тунц)/, stems: TUNA },
+  { trigger: /^(икр|масаг|тобик)/, stems: CAVIAR },
+  { trigger: /^(креветк|креветок|эби)/, stems: SHRIMP },
+  { trigger: /^(краб|сурими)/, stems: CRAB },
+];
+
+const COUNTED_PIECE = /\d+\s*ш[тьc]/;
+const DISH_PREFIX = /^(мини\s+)?(ролл|сет|суши|гункан|онигири|трайфл|кесадилья|вок|салат|суп)\s/;
+const CONDIMENT = /^(соус|имбирь|васаби|палочки)/;
+
+type Verdict = 'match' | 'clean' | 'unknown';
+
+/** Normalised dish name -> compositions of the products carrying it. */
+export type CompositionIndex = Map<string, ProductComposition[]>;
+
+function lower(value: string): string {
+  return value.toLowerCase().replace(/ё/g, 'е').trim();
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string').map(lower)
+    : [];
+}
+
+function words(value: string): string[] {
+  return lower(value)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** Canonical dish name: no piece counts, weights, punctuation or the word "ролл". */
+function dishKey(name: string): string {
+  const bare = lower(name)
+    .replace(/\([^)]*\)?/g, ' ')
+    .replace(/\d+\s*(шт|шь|гр|г)\.?/g, ' ')
+    .replace(/\bhot\b/g, 'хот');
+
+  return words(bare)
+    .filter((word) => word !== 'ролл')
+    .join(' ');
+}
+
+/** Dishes a product is made of, e.g. the rolls listed in the composition of a set. */
+function componentKeys(product: ProductComposition): string[] {
+  return strings(product.ingredients)
+    .flatMap((entry) => entry.split(/\n|\.\s+/))
+    .map((piece) => piece.trim())
+    .filter(
+      (piece) =>
+        !CONDIMENT.test(piece) && (COUNTED_PIECE.test(piece) || DISH_PREFIX.test(`${piece} `)),
+    )
+    .map(dishKey)
+    .filter(Boolean);
+}
+
+export function hasCompositeEntry(product: ProductComposition): boolean {
+  return componentKeys(product).length > 0;
+}
+
+export function buildCompositionIndex(products: ProductComposition[]): CompositionIndex {
+  const index: CompositionIndex = new Map();
+  for (const product of products) {
+    const key = dishKey(product.name ?? '');
+    if (!key) continue;
+    index.set(key, [...(index.get(key) ?? []), product]);
+  }
+  return index;
+}
+
+/** Exact name first, then products whose name contains every word of the component. */
+function findComponent(key: string, index: CompositionIndex): ProductComposition[] {
+  const exact = index.get(key);
+  if (exact) return exact;
+
+  const wanted = key.split(' ');
+  return [...index.entries()]
+    .filter(([candidate]) => {
+      const available = new Set(candidate.split(' '));
+      return wanted.every((word) => available.has(word));
+    })
+    .flatMap(([, products]) => products);
+}
+
+/** Text check of one product: its name, ingredients and allergens. */
+function checkOwnText(product: ProductComposition, matches: (text: string) => boolean): Verdict {
+  const ingredients = strings(product.ingredients);
+  const texts = [lower(product.name ?? ''), ...ingredients, ...strings(product.allergens)];
+
+  if (texts.some(matches)) return 'match';
+  return ingredients.length ? 'clean' : 'unknown';
+}
+
+function startsAnyWord(text: string, stems: string[]): boolean {
+  const padded = ` ${words(text).join(' ')}`;
+  return stems.some((stem) => padded.includes(` ${stem}`));
+}
+
+/**
+ * Whether the product must be dropped for the requested exclusions. Without `index` the rolls of
+ * a set are not looked up and only the product's own text is checked.
+ */
+export function violatesExclusions(
+  product: ProductComposition,
+  exclusions: string[],
+  index?: CompositionIndex,
+): boolean {
+  const components = index ? componentKeys(product) : [];
+
+  return exclusions.some((raw) => {
+    const term = lower(raw);
+    if (!term) return false;
+
+    const termWords = words(term);
+    const stems = CONCEPTS.filter(({ trigger }) => termWords.some((w) => trigger.test(w))).flatMap(
+      (concept) => concept.stems,
+    );
+    const isConcept = stems.length > 0;
+    // Terms outside the dictionary keep the substring rule of ADR-016.
+    const matches = isConcept
+      ? (text: string) => startsAnyWord(text, stems)
+      : (text: string) => text.includes(term);
+
+    const isViolation = (verdict: Verdict) =>
+      verdict === 'match' || (verdict === 'unknown' && isConcept);
+
+    if (isViolation(checkOwnText(product, matches))) return true;
+
+    return components.some((key) => {
+      const found = findComponent(key, index!);
+      if (!found.length) return isConcept;
+      return found.some((component) => isViolation(checkOwnText(component, matches)));
+    });
+  });
+}

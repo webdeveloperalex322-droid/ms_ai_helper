@@ -70,6 +70,15 @@ describe('CatalogService.findByCity — category filter', () => {
     expect(params).toContain('роллы и суши');
   });
 
+  it('filters by the category links of the same city', async () => {
+    await service.findByCity(RN, BR, TARGET, { categorySlugs: ['deserty'] });
+
+    const { sql, params } = new PgDialect().sqlToQuery(db.where.mock.calls[0][0]);
+    expect(sql).toContain('exists');
+    expect(sql).toContain('"city_product_categories"."br" = "city_products"."br"');
+    expect(params).toContain('deserty');
+  });
+
   it('matches either the resolved ids or the resolved names', async () => {
     await service.findByCity(RN, BR, TARGET, {
       categoryIds: ['CAT-ROLL'],

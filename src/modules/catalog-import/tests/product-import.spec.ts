@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { ProductImportService, ProductImportOptions } from '../services/product-import.service';
 import { ProductNormalizerService } from '../services/product-normalizer.service';
 
@@ -32,7 +33,8 @@ function makeDb({ brs = [{ br: 'br-001' }], categoryRows = [] as { slug: string 
   const returningProduct = { id: 'db-product-uuid' };
   const returning = vi.fn().mockResolvedValue([returningProduct]);
   const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
-  const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+  const onConflictDoNothing = vi.fn().mockResolvedValue(undefined);
+  const values = vi.fn().mockReturnValue({ onConflictDoUpdate, onConflictDoNothing });
   const insert = vi.fn().mockReturnValue({ values });
 
   // select(...).from(...).where(...) is awaited by getActiveBrs/markUnseen (-> brs),
@@ -51,7 +53,21 @@ function makeDb({ brs = [{ br: 'br-001' }], categoryRows = [] as { slug: string 
   });
   const update = vi.fn().mockReturnValue({ set: updateSet });
 
-  return { insert, select, update, from, where };
+  const deleteWhere = vi.fn().mockResolvedValue(undefined);
+  const del = vi.fn().mockReturnValue({ where: deleteWhere });
+
+  const db: any = { insert, select, update, from, where, values, delete: del, deleteWhere };
+  db.transaction = vi.fn(async (fn: any) => fn(db));
+  return db;
+}
+
+/** Category links written by the import, as `slug:productId`. */
+function writtenLinks(db: any): string[] {
+  return db.values.mock.calls
+    .map((c: any[]) => c[0])
+    .filter(Array.isArray)
+    .flat()
+    .map((row: any) => `${row.categorySlug}:${row.productId}`);
 }
 
 function makeJobService() {
@@ -183,5 +199,70 @@ describe('ProductImportService', () => {
 
     const requestedSlugs = apiClient.getProductsByCategory.mock.calls.map((c: any[]) => c[3]);
     expect(requestedSlugs).toEqual(['custom-slug']);
+  });
+
+  describe('category links', () => {
+    function withCategories(slugs: string[]) {
+      db = makeDb({ categoryRows: slugs.map((slug) => ({ slug })) });
+      service = new ProductImportService(
+        db as any,
+        apiClient as any,
+        normalizer,
+        jobService as any,
+      );
+    }
+
+    it('links one product to every category that returned it', async () => {
+      withCategories(['zakuski', 'kids']);
+
+      await service.importProducts(baseOptions);
+
+      expect(writtenLinks(db)).toEqual(['zakuski:db-product-uuid', 'kids:db-product-uuid']);
+      expect(db.transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the links of a category that came back empty', async () => {
+      withCategories(['rolly', 'monopizza']);
+      apiClient.getProductsByCategory.mockImplementation(async (...args: any[]) =>
+        args[3] === 'monopizza' ? [] : [MOCK_RAW_PRODUCT],
+      );
+
+      await service.importProducts(baseOptions);
+
+      const { params } = new PgDialect().sqlToQuery(db.deleteWhere.mock.calls[0][0]);
+      expect(params).toContain('monopizza');
+      expect(writtenLinks(db)).toEqual(['rolly:db-product-uuid']);
+    });
+
+    it('keeps the links of a category that failed to load', async () => {
+      withCategories(['rolly', 'deserty']);
+      apiClient.getProductsByCategory.mockImplementation(async (...args: any[]) => {
+        if (args[3] === 'deserty') throw new Error('down');
+        return [MOCK_RAW_PRODUCT];
+      });
+      vi.spyOn(service as any, 'fetchWithRetry').mockImplementation((fn: any) => fn());
+
+      await service.importProducts(baseOptions);
+
+      const { params } = new PgDialect().sqlToQuery(db.deleteWhere.mock.calls[0][0]);
+      expect(params).toContain('rolly');
+      expect(params).not.toContain('deserty');
+    });
+
+    it('touches no links when the whole city came back empty', async () => {
+      withCategories(['rolly']);
+      apiClient.getProductsByCategory.mockResolvedValue([]);
+
+      await service.importProducts(baseOptions);
+
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('touches no links when importing by ids', async () => {
+      await service.importProducts({ ...baseOptions, mode: 'incremental', ids: ['ext-p1'] });
+
+      expect(db.delete).not.toHaveBeenCalled();
+      expect(writtenLinks(db)).toEqual([]);
+    });
   });
 });

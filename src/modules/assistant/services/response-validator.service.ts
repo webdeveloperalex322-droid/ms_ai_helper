@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LLMRerankerResult, IntentResult } from '../providers/llm.provider.interface';
 import { CatalogService } from '../../catalog/services/catalog.service';
+import { violatesExclusions } from '../../catalog/ingredient-exclusions';
 
 export interface ValidationContext {
   rn: string;
@@ -132,14 +133,10 @@ export class ResponseValidatorService {
       }
     }
 
-    // Rule 7: excluded ingredients
+    // Rule 7: excluded ingredients. The rolls of a set were already checked for the shortlist.
     if (context.slots.excluded_ingredients?.length) {
-      const ingredients = (product.ingredients as string[] | null) ?? [];
-      const allergens = (product.allergens as string[] | null) ?? [];
-      const allComposition = [...ingredients, ...allergens].map((s) => s.toLowerCase());
-
       for (const excluded of context.slots.excluded_ingredients) {
-        if (allComposition.includes(excluded.toLowerCase())) {
+        if (violatesExclusions(product, [excluded])) {
           errors.push({
             code: 'EXCLUDED_INGREDIENT',
             product_id: card.product_id,

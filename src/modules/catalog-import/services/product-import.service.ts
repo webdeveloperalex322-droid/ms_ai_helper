@@ -1,6 +1,12 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
-import { products, cityProducts, cities, categories } from '../../../database/schema';
+import {
+  products,
+  cityProducts,
+  cityProductCategories,
+  cities,
+  categories,
+} from '../../../database/schema';
 import {
   CATALOG_API_CLIENT_TOKEN,
   CatalogApiClient,
@@ -8,7 +14,7 @@ import {
 import { ProductNormalizerService } from './product-normalizer.service';
 import { ImportJobService } from './import-job.service';
 import { randomUUID } from 'crypto';
-import { eq, and, asc, notInArray } from 'drizzle-orm';
+import { eq, and, asc, inArray, notInArray } from 'drizzle-orm';
 import { productAttributes } from '../../../database/schema';
 
 export interface ProductImportOptions {
@@ -101,6 +107,8 @@ export class ProductImportService {
 
       // Track which product IDs were seen in this import run
       const seenExternalIds: string[] = [];
+      // Products per successfully fetched category; a failed one is absent and keeps its links.
+      const productsBySlug = new Map<string, Set<string>>();
 
       for (const categorySlug of categorySlugs) {
         await this.ensureNotCancelled(jobId);
@@ -109,11 +117,13 @@ export class ProductImportService {
             this.apiClient.getProductsByCategory(options.rn, br, options.target, categorySlug),
           );
 
+          const productIds = new Set<string>();
           for (const raw of rawProducts) {
-            await this.upsertProduct(raw, options.rn, br, options.target, attrMap);
+            productIds.add(await this.upsertProduct(raw, options.rn, br, options.target, attrMap));
             seenExternalIds.push(raw.id);
             totalImported++;
           }
+          productsBySlug.set(categorySlug, productIds);
         } catch (err) {
           this.logger.warn(`Failed to import category ${categorySlug} for br ${br}: ${err}`);
         }
@@ -121,6 +131,7 @@ export class ProductImportService {
 
       // Step 6 of TDD algorithm: mark products not seen in this run as unavailable
       if (seenExternalIds.length > 0) {
+        await this.replaceCategoryLinks(options.rn, br, options.target, productsBySlug);
         await this.markUnseen(options.rn, br, options.target, seenExternalIds);
       } else {
         // Suspicious: empty result — do not mark all products unavailable
@@ -131,6 +142,32 @@ export class ProductImportService {
     }
 
     return totalImported;
+  }
+
+  /** Rewrites the product links of the fetched categories; other categories are left alone. */
+  private async replaceCategoryLinks(
+    rn: string,
+    br: string,
+    target: string,
+    productsBySlug: Map<string, Set<string>>,
+  ): Promise<void> {
+    const rows = [...productsBySlug].flatMap(([categorySlug, productIds]) =>
+      [...productIds].map((productId) => ({ rn, br, target, productId, categorySlug })),
+    );
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(cityProductCategories)
+        .where(
+          and(
+            eq(cityProductCategories.rn, rn),
+            eq(cityProductCategories.br, br),
+            eq(cityProductCategories.target, target),
+            inArray(cityProductCategories.categorySlug, [...productsBySlug.keys()]),
+          ),
+        );
+      if (rows.length) await tx.insert(cityProductCategories).values(rows).onConflictDoNothing();
+    });
   }
 
   /**
@@ -210,7 +247,7 @@ export class ProductImportService {
     br: string,
     target: string,
     attrMap: Map<string, string> = new Map(),
-  ): Promise<void> {
+  ): Promise<string> {
     const enriched = this.enrichAttributes(raw, attrMap);
     const normalized = this.normalizer.normalize(enriched, rn, br, target);
 
@@ -261,6 +298,8 @@ export class ProductImportService {
           importedAt: new Date(),
         },
       });
+
+    return product.id;
   }
 
   /**

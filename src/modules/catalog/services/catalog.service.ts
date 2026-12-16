@@ -1,7 +1,19 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
-import { products, cityProducts, cities, Product, CityProduct } from '../../../database/schema';
+import {
+  products,
+  cityProducts,
+  cityProductCategories,
+  cities,
+  Product,
+  CityProduct,
+} from '../../../database/schema';
 import { eq, and, lte, inArray, or, sql, SQL } from 'drizzle-orm';
+import {
+  buildCompositionIndex,
+  hasCompositeEntry,
+  violatesExclusions,
+} from '../ingredient-exclusions';
 
 export interface CatalogFilters {
   budgetMax?: number;
@@ -13,6 +25,8 @@ export interface CatalogFilters {
    * name is the only link back to the directory entry.
    */
   categoryNames?: string[];
+  /** Resolved category slugs, matched against the links stored by the import for this city. */
+  categorySlugs?: string[];
   preferredIngredients?: string[];
   excludedIngredients?: string[];
   spicy?: boolean;
@@ -31,19 +45,11 @@ export interface ProductWithCityData extends Product {
 }
 
 /**
- * Whether any of `needles` occurs in the product's ingredients (and, for an
- * exclusion, its allergens). Comparison is case-insensitive and by substring,
- * so a stem like `креветк` covers both "Креветка" and "Креветки в панировке".
+ * Whether any of `needles` occurs in the product's ingredients. Comparison is
+ * case-insensitive and by substring, so `краб` finds "Краб-микс соус".
  */
-function matchesAny(
-  product: { ingredients: unknown; allergens: unknown },
-  needles: string[],
-  includeAllergens: boolean,
-): boolean {
-  const haystack = [
-    ...((product.ingredients as string[] | null) ?? []),
-    ...(includeAllergens ? ((product.allergens as string[] | null) ?? []) : []),
-  ]
+function matchesAny(product: { ingredients: unknown }, needles: string[]): boolean {
+  const haystack = ((product.ingredients as string[] | null) ?? [])
     .filter((value): value is string => typeof value === 'string')
     .map((value) => value.toLowerCase());
 
@@ -88,8 +94,8 @@ export class CatalogService {
       );
     }
 
-    // A product belongs to the requested category if it carries one of the resolved ids OR
-    // one of the resolved names — different catalogs fill one or the other.
+    // A product belongs to the requested category if the import linked it there in this city, OR
+    // it carries one of the resolved ids or names (catalogs not re-imported since spec 013).
     const categoryMatches: SQL[] = [];
     if (filters.categoryIds?.length) {
       categoryMatches.push(inArray(products.categoryId, filters.categoryIds));
@@ -100,6 +106,18 @@ export class CatalogService {
           sql`lower(${products.categoryName})`,
           filters.categoryNames.map((name) => name.toLowerCase()),
         ),
+      );
+    }
+
+    if (filters.categorySlugs?.length) {
+      categoryMatches.push(
+        sql`exists (select 1 from ${cityProductCategories} where ${and(
+          eq(cityProductCategories.rn, cityProducts.rn),
+          eq(cityProductCategories.br, cityProducts.br),
+          eq(cityProductCategories.target, cityProducts.target),
+          eq(cityProductCategories.productId, cityProducts.productId),
+          inArray(cityProductCategories.categorySlug, filters.categorySlugs),
+        )})`,
       );
     }
 
@@ -125,11 +143,13 @@ export class CatalogService {
     // exact compare let a shrimp roll through a "no fish" filter and found
     // nothing for a "crab" preference (spec 012, checked on Tyumen 2026-10-02).
     if (filters.excludedIngredients?.length) {
-      results = results.filter((p) => !matchesAny(p, filters.excludedIngredients!, true));
+      // A set names its rolls, not what is inside them, so their compositions are looked up.
+      const index = results.some(hasCompositeEntry) ? await this.loadCompositions(rn) : undefined;
+      results = results.filter((p) => !violatesExclusions(p, filters.excludedIngredients!, index));
     }
 
     if (filters.preferredIngredients?.length) {
-      results = results.filter((p) => matchesAny(p, filters.preferredIngredients!, false));
+      results = results.filter((p) => matchesAny(p, filters.preferredIngredients!));
     }
 
     if (filters.spicy === false) {
@@ -150,6 +170,18 @@ export class CatalogService {
     }
 
     return results;
+  }
+
+  private async loadCompositions(rn: string) {
+    const rows = await this.db
+      .select({
+        name: products.name,
+        ingredients: products.ingredients,
+        allergens: products.allergens,
+      })
+      .from(products)
+      .where(eq(products.rn, rn));
+    return buildCompositionIndex(rows);
   }
 
   async findById(
