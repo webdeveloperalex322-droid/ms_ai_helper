@@ -61,6 +61,7 @@ function build(slots: Record<string, any>, opts: { llmFails?: boolean } = {}) {
     new FallbackService(),
     { get: () => undefined } as any,
     { prefetch: vi.fn() } as any,
+    { fingerprint: async () => null } as any,
   );
   const ask = (userMessage: string) =>
     orchestrator.handle({ rn: 'rn', br: 'br', target: 'WEB', userMessage });

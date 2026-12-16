@@ -25,6 +25,7 @@ Choosing a service suggestion enters the pipeline below with `intent: info_quest
    - orchestrator `assistant-orchestrator.service.ts:66-118`
    - parser [intent-slot-parser.service.ts](../../src/modules/assistant/services/intent-slot-parser.service.ts)
 
+   - **Suggestion answer cache** (ADR-029): a suggestion without `user_message` is answered from `suggestion_answer_cache` when the data fingerprint matches, skipping steps 2–4. [suggestion-answer-cache.service.ts](../../src/modules/assistant/services/suggestion-answer-cache.service.ts)
    - `intent === 'info_question'` (delivery, payment, bonuses, promotions, restaurants, company, legal) → **service branch**, no shortlist: `InfoAnswerService.answer()` ([info-answer.service.ts](../../src/modules/assistant/services/info-answer.service.ts)) runs `SiteKnowledgeSearchService` (pgvector + tsvector over `site_page_chunks` of the city, top-6) → `LLMProvider.answerFromKnowledge()` raced against `LLM_TIMEOUT_MS` → reply with `cards: []` and `actions: [{ type: 'open_url', url, title }]` for the source page. `empty` (no knowledge for the city) → `forUnsupportedIntent()` / preset fallback; `timeout` → `forInfoTimeout(best)` (excerpt of the best passage); `not_found` → model text or `forInfoNotFound()`. Logged as `validation_status = info_answer | info_not_found | info_empty | info_timeout`, sources in `ai_logs.llm_response`. Knowledge is loaded by `pnpm site:crawl` + `pnpm site:import` (see [modules.md](modules.md) → `site-knowledge/`).
 
 2. **Shortlist** — `ShortlistBuilderService.build()` → `HybridRetrieverService.retrieve()`:
@@ -45,7 +46,7 @@ Choosing a service suggestion enters the pipeline below with `intent: info_quest
 5. **Hydrate cards** — `buildCards()` re-queries `city_products ⋈ products` by `id`/`rn`/`br`/`target` for authoritative name/price/currency/image. Rows not found are dropped.
    - `assistant-orchestrator.service.ts:281-328`
 
-6. **Log** — `logRequest()` writes an `ai_logs` row on **every** path (best-effort, wrapped in try/catch, never throws to caller).
+6. **Log** — `logRequest()` writes an `ai_logs` row on **every** path, with the reply text, the normalized question and `cache_hit` (best-effort, wrapped in try/catch, never throws to caller).
    - `assistant-orchestrator.service.ts:342-373`
 
 7. **Respond** — success returns `reply_text` + `cards` + `actions` + `quick_replies`; every failure branch returns a `FallbackService` response, **not an HTTP error**. The endpoint is designed to always answer.

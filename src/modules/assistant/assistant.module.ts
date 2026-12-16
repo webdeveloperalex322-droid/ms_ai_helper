@@ -7,6 +7,7 @@ import { ShortlistBuilderService } from './services/shortlist-builder.service';
 import { ResponseValidatorService } from './services/response-validator.service';
 import { FallbackService } from './services/fallback.service';
 import { InfoAnswerService } from './services/info-answer.service';
+import { SuggestionAnswerCacheService } from './services/suggestion-answer-cache.service';
 import { LLM_PROVIDER_TOKEN } from './providers/llm.provider.interface';
 import { MockLLMProvider } from './providers/mock-llm.provider';
 import { OpenAILLMProvider } from './providers/openai-llm.provider';
@@ -34,6 +35,7 @@ import { SiteKnowledgeModule } from '../site-knowledge/site-knowledge.module';
     ResponseValidatorService,
     FallbackService,
     InfoAnswerService,
+    SuggestionAnswerCacheService,
   ],
   exports: [AssistantOrchestratorService],
 })

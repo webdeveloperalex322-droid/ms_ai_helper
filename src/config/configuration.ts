@@ -248,6 +248,8 @@ const configSchema = z.object({
   /** Given to guests who complain or ask about their order. */
   SUPPORT_PHONE: z.string().default('8 (800) 707-55-50'),
   SESSION_TTL_MINUTES: z.coerce.number().default(60),
+  /** How long an answer to a suggestion is reused if its data does not change. 0: no cache. */
+  SUGGESTION_ANSWER_CACHE_TTL_HOURS: z.coerce.number().min(0).default(24),
 
   // Suggestion set selection (spec 012). The screen shows a short rotating set
   // instead of the whole catalogue, so the default dropped from 8 to 6.
