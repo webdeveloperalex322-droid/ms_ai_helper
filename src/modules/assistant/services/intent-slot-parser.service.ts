@@ -4,6 +4,7 @@ import {
   CategoryResolverService,
   LEGACY_CATEGORY_SLUGS,
 } from '../../catalog/services/category-resolver.service';
+import { extractExclusions, mergeExclusions } from './message-exclusions';
 
 const MAX_KNOWN_CATEGORIES = 40;
 
@@ -28,13 +29,15 @@ export class IntentSlotParserService {
     message: string,
     context: { rn: string; target: string; screenContext?: string },
   ): Promise<IntentResult> {
-    return this.llmProvider.parseIntent({
+    const result = await this.llmProvider.parseIntent({
       message,
       screenContext: context.screenContext,
       target: context.target,
       knownCategories: await this.knownCategories(context.rn, context.target),
       knownIngredients: KNOWN_INGREDIENTS,
     });
+
+    return { ...result, slots: mergeExclusions(result.slots, extractExclusions(message)) };
   }
 
   parseFromPayload(payload: { intent: string; slots: Record<string, any> }): IntentResult {

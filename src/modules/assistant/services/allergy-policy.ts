@@ -1,10 +1,10 @@
 import { IntentResult } from '../providers/llm.provider.interface';
 import { isRecognisedExclusion } from '../../catalog/ingredient-exclusions';
+import { mentionsAllergy } from './message-exclusions';
 import type { AssistantResponse } from './assistant-orchestrator.service';
 
 type Slots = IntentResult['slots'];
 
-const ALLERGY_MENTION = /аллерг|непереносим/i;
 const CARD_REASON = 'подходит по указанному составу';
 
 function exclusions(slots: Slots): string[] {
@@ -13,7 +13,7 @@ function exclusions(slots: Slots): string[] {
 
 /** The guest mentioned an allergy, or the intent parser flagged one behind an exclusion. */
 export function isAllergyRequest(message: string | undefined, slots: Slots): boolean {
-  if (ALLERGY_MENTION.test(message ?? '')) return true;
+  if (mentionsAllergy(message)) return true;
   return slots.allergy_risk === true && exclusions(slots).length > 0;
 }
 
@@ -22,7 +22,7 @@ export function isAllergyRequest(message: string | undefined, slots: Slots): boo
  * dictionary does not know how the menu spells it ("орехи" would miss "арахис").
  */
 export function allergyRefusal(message: string | undefined, slots: Slots) {
-  if (!ALLERGY_MENTION.test(message ?? '')) return null;
+  if (!mentionsAllergy(message)) return null;
 
   const named = exclusions(slots);
   const unknown = named.filter((term) => !isRecognisedExclusion(term));
