@@ -15,7 +15,7 @@
 Параметры (опционально):
 
 ```powershell
-.\scripts\deploy.ps1 -Server deploy@31.128.45.9 -Key C:\Users\Smile\.ssh\video_private
+.\scripts\deploy.ps1 -Server root@89.111.152.241 -Key "$env:USERPROFILE\.ssh\mshelper_prod"
 ```
 
 ---
@@ -30,11 +30,11 @@
 
 | Secret | Значение |
 |---|---|
-| `DEPLOY_HOST` | `31.128.45.9` |
-| `DEPLOY_USER` | `deploy` |
-| `DEPLOY_SSH_KEY` | содержимое приватного ключа `video_private` |
+| `DEPLOY_HOST` | `89.111.152.241` |
+| `DEPLOY_USER` | `root` |
+| `DEPLOY_SSH_KEY` | содержимое приватного ключа `mshelper_prod` |
 
-Файл `.env.prod` хранится только на сервере в `/home/deploy/ai-assistant/.env.prod` — в git не коммитится.
+Файл `.env.prod` хранится только на сервере в `/opt/ai-assistant/.env.prod` — в git не коммитится.
 
 ### Запуск вручную
 
@@ -51,4 +51,4 @@ GitHub → Actions → **Deploy to production** → **Run workflow**
 - `node dist/src/database/migrate.js`
 - health check
 
-Проект: `/home/deploy/ai-assistant`
+Проект: `/opt/ai-assistant`
