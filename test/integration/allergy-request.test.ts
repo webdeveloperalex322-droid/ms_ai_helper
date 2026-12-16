@@ -60,7 +60,7 @@ function build(slots: Record<string, any>, opts: { llmFails?: boolean } = {}) {
     { validate: vi.fn(async () => ({ valid: true, sanitized: llmResult, errors: [] })) } as any,
     new FallbackService(),
     { get: () => undefined } as any,
-    {} as any,
+    { prefetch: vi.fn() } as any,
   );
   const ask = (userMessage: string) =>
     orchestrator.handle({ rn: 'rn', br: 'br', target: 'WEB', userMessage });

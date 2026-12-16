@@ -65,7 +65,7 @@ The decorator goes on the class, not on each of the five handlers, so a handler 
 
 ## ADR-002: AITunnel as the OpenAI base URL
 
-**Decision:** `OPENAI_BASE_URL` defaults to `https://api.aitunnel.ru/v1/`; the only `LlmClient` impl is `AitunnelOpenAIClientService`.
+**Decision:** `OPENAI_BASE_URL` defaults to `https://api.aitunnel.ru/v1/`; AITunnel is the default `LLM_GATEWAY`. The second gateway, RouterAI, is described in ADR-024.
 **Why:** AITunnel is an OpenAI-compatible proxy (access/billing/region). Uses the standard OpenAI SDK, just repointed.
 **Consequences:** `OPENAI_API_KEY` is the AITunnel key. Model ids come from AITunnel's catalog (`LLM_MODEL` default `gpt-4o-mini`, `EMBEDDING_MODEL` default `text-embedding-3-small`).
 
@@ -211,3 +211,31 @@ The decorator goes on the class, not on each of the five handlers, so a handler 
 **Why:** 2026-12-16, 40 вопросов по очереди через AITunnel: у `gpt-5.6-luna` медиана ответа 5 с и ни одного отказа, у `gpt-6-luna` 8–10 с и отказы 429/503 сериями, из-за них 3 и 5 вопросов остались без нормального ответа. Качество ответов близкое.
 **Where:** `AitunnelOpenAIClientService`, `.env.prod`.
 **Consequences:** Перед сменой модели стоит повторить замер: отказы зависят от провайдера и времени. Запасного провайдера по-прежнему нет.
+
+## ADR-024: RouterAI как второй шлюз, выбор через `LLM_GATEWAY`
+
+**Decision:** `LLM_GATEWAY` (`aitunnel` по умолчанию, `routerai`) выбирает шлюз для чата и эмбеддингов. `RouteraiClientService` наследует клиент AITunnel и добавляет `openai/` к именам моделей без автора. Автоматического переключения при отказе нет.
+**Why:** Нужен второй поставщик тех же моделей. Замер 2026-12-16: 5 вопросов полным пайплайном на локальном сервере, `LLM_REASONING_EFFORT=none`, таймаут поднят до 30 с. `gpt-5.6-luna`: медиана 6,3 с, разброс 4,9–7,1 с. `gpt-6-luna`: медиана 6,7 с, разброс 3,6–23,6 с, один разбор интента занял 19,6 с. Отказов не было. Через AITunnel в ADR-023 было 5 с и 8–10 с, но на 40 других вопросах, поэтому сравнение ориентировочное.
+**Where:** [create-llm-client.ts](../../src/common/llm/create-llm-client.ts), [routerai-client.service.ts](../../src/common/llm/routerai-client.service.ts), спецификация `018-routerai-provider`.
+**Consequences:** При смене шлюза `LLM_MODEL` и индекс эмбеддингов не меняются. Баланс RouterAI через API не описан, `getBalance` возвращает ошибку. Decisions API (Jev) не подключён: он классифицирует и не пишет текст.
+
+## ADR-025: Недорогая быстрая модель: кандидат `meta/muse-ember-1.1`
+
+**Decision:** По скорости и качеству лучший кандидат на замену Luna — `meta/muse-ember-1.1` через RouterAI с `LLM_REASONING_EFFORT=none`. Модель на сервере выбирает владелец продукта, до смены нужен прогон 40 вопросов.
+**Why:** 2026-12-16, те же 5 вопросов, что в ADR-024. Медианы: `muse-ember-1.1` 4,0 и 4,1 с (два прогона, 3,6–7,7 с), `mistral-small-2603` 4,9 с, `deepseek-v4.1-flash-1214` 5,3 с, `claude-haiku-5.5` 5,5 с, `qwen4-35b-a3b` 9,3 с, `glm-5.3-flash` 27,8 с. `gemini-3.1-flash-lite` дважды из пяти не ответил за 30 с. `mistral-small` неверно назвал часы работы. `gemini-2.5-flash-lite` и `qwen3.8-flash-next` не ответили: отказ провайдера.
+**Where:** `LLM_GATEWAY`, `LLM_MODEL`.
+**Consequences:** RouterAI присылает ошибки провайдера с HTTP 200 и телом `error`, их распознаёт `AitunnelOpenAIClientService.throwOnErrorBody`. SDK такие ответы не повторяет.
+
+## ADR-026: Ускорение ответа: меньше текста от модели и страховка от зависаний
+
+**Decision:** Модель получает товары и фрагменты под номерами, а не UUID, и отвечает коротким JSON одной строкой. Вектор вопроса считается параллельно с разбором интента и используется в поиске товаров; при исключениях, диете и аллергии берётся прежний запрос из слотов. Разбор интента через 2,5 с (`LLM_INTENT_HEDGE_MS`) и вектор запроса через 1 с отправляются повторно, берётся первый ответ. Без вектора поиск идёт по словам.
+**Why:** 2026-12-16: запросы к БД занимают 1–40 мс, почти всё время уходит на генерацию текста и ожидание шлюза. Один разбор интента завис на 19,6 с, один вектор на 5,8 с. На `meta/muse-ember-1.1` медиана пяти общих вопросов снизилась с 4,1 до 2,9 с, на 20 вопросах (17 с полным циклом) медиана 2,8 с, максимум 5,1 с.
+**Where:** [llm-prompts.ts](../../src/common/llm/llm-prompts.ts), [hedged.ts](../../src/common/llm/hedged.ts), `OpenAIEmbeddingProvider.embed`, `ShortlistBuilderService`.
+**Consequences:** Тексты и пояснения к карточкам короче. На каждый вопрос гостя тратится один вектор, даже если он не понадобится. Вектор «без рыбы» ближе всего к рыбе, поэтому исключения нельзя переводить на вектор вопроса. Разбор интента ждёт до двух `LLM_TIMEOUT_MS`: без него гость получает отказ, а не запасной ответ. 2026-12-16 замечен всплеск у провайдера `muse-ember-1.1`, вызовы по 6–13 с, один вопрос остался без ответа ещё при пределе 6 с.
+
+## ADR-027: Острые блюда определяются по составу и названию
+
+**Decision:** При `spicy: true` `CatalogService` оставляет блюда, у которых в названии или составе есть признаки остроты (спайси, халапеньо, бульон том ям, «острый»), без приправ и соусов. «Гохан для супа» не участвует в подборе самого дешёвого, лёгкого и диетического.
+**Why:** В каталоге нет тегов, и просьба «острое» ничего не фильтровала: модель выдала за острый ролл «Мидии яки хот», где «хот» значит горячий. Самым дешёвым блюдом назывался рис к супу.
+**Where:** [spiciness.ts](../../src/modules/catalog/spiciness.ts), `CatalogService.findByCity`.
+**Consequences:** Соусы лава и сладкий чили острыми не считаются. Обратная просьба, «без острого», по-прежнему смотрит только на теги и на этом каталоге не работает.

@@ -49,6 +49,20 @@ describe('validateConfig — existing behavior (regression)', () => {
     ).toThrow(/OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai/);
   });
 
+  it('requires the key of the selected gateway', () => {
+    const env = {
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+      LLM_PROVIDER: 'openai',
+      LLM_GATEWAY: 'routerai',
+    };
+
+    expect(() => validateConfig({ ...env, OPENAI_API_KEY: 'k' })).toThrow(
+      /ROUTERAI_API_KEY is required when LLM_PROVIDER=openai/,
+    );
+    expect(validateConfig({ ...env, ROUTERAI_API_KEY: 'k' }).LLM_GATEWAY).toBe('routerai');
+  });
+
   it('rejects a malformed CLIENT_API_KEYS entry with the existing message', () => {
     expect(() =>
       validateConfig({

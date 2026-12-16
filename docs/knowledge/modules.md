@@ -74,7 +74,7 @@ Fire-and-forget event logging.
 
 ### `common/llm/`
 
-Low-level LLM transport. `LlmClient` interface + `AitunnelOpenAIClientService` (OpenAI SDK → AITunnel base URL). Prompt builders ([llm-prompts.ts](../../src/common/llm/llm-prompts.ts)) and response parsers ([llm-response.parser.ts](../../src/common/llm/llm-response.parser.ts)) used by `OpenAILLMProvider`. Registered globally in [llm.module.ts](../../src/common/llm/llm.module.ts).
+Low-level LLM transport. `LlmClient` interface + `AitunnelOpenAIClientService` (OpenAI SDK → AITunnel base URL) and its subclass `RouteraiClientService`; `createLlmClient` picks one by `LLM_GATEWAY` (ADR-024). Prompt builders ([llm-prompts.ts](../../src/common/llm/llm-prompts.ts)) and response parsers ([llm-response.parser.ts](../../src/common/llm/llm-response.parser.ts)) used by `OpenAILLMProvider`. Registered globally in [llm.module.ts](../../src/common/llm/llm.module.ts).
 Also: `filters/http-exception.filter.ts`, `interceptors/logging.interceptor.ts`, `dto/error.dto.ts`.
 
 ### `database/`

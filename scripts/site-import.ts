@@ -22,7 +22,7 @@ import type { ConfigService } from '@nestjs/config';
 import * as schema from '../src/database/schema';
 import { MockEmbeddingProvider } from '../src/modules/rag/providers/mock-embedding.provider';
 import { OpenAIEmbeddingProvider } from '../src/modules/rag/providers/openai-embedding.provider';
-import { AitunnelOpenAIClientService } from '../src/common/llm/aitunnel-openai-client.service';
+import { createLlmClient } from '../src/common/llm/create-llm-client';
 import type { EmbeddingProvider } from '../src/modules/rag/providers/embedding.provider.interface';
 import {
   EXIT_ERROR,
@@ -46,7 +46,7 @@ const configShim = { get: (k: string) => process.env[k] } as unknown as ConfigSe
 
 function buildProvider(): EmbeddingProvider {
   if ((process.env.EMBEDDING_PROVIDER ?? 'mock') === 'openai') {
-    const client = new AitunnelOpenAIClientService(configShim);
+    const client = createLlmClient(configShim);
     client.onModuleInit();
     return new OpenAIEmbeddingProvider(client, configShim);
   }

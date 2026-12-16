@@ -7,6 +7,15 @@ const passages = [
 ];
 
 describe('parseKnowledgeAnswerResponse', () => {
+  it('maps passage numbers to ids and ignores numbers out of range', () => {
+    const result = parseKnowledgeAnswerResponse(
+      JSON.stringify({ answer_text: 'Ответ', used_passages: [1, 99, 1] }),
+      passages,
+    );
+
+    expect(result.used_passage_ids).toEqual([passages[0].id]);
+  });
+
   it('keeps only passage ids that were handed to the model, without duplicates', () => {
     const result = parseKnowledgeAnswerResponse(
       JSON.stringify({

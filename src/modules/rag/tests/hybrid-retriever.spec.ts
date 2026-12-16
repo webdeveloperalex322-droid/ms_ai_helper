@@ -33,6 +33,29 @@ function makeService() {
   return { service, catalogService };
 }
 
+describe('HybridRetrieverService — query vector', () => {
+  const input = { query: 'rolly лосось', rn: 'rn', br: 'br', target: 'WEB' };
+
+  it('embeds the semantic query and keeps the keywords for the text search', async () => {
+    const { service } = makeService();
+
+    await service.retrieve({ ...input, semanticQuery: 'Роллы с лососем' });
+
+    expect((service as any).embeddingService.embedQuery).toHaveBeenCalledWith('Роллы с лососем');
+    expect((service as any).keywordSearch.search.mock.calls[0][0]).toBe('rolly лосось');
+  });
+
+  it('still finds products by keywords when the embedding fails', async () => {
+    const { service } = makeService();
+    (service as any).embeddingService.embedQuery.mockRejectedValue(new Error('LLM timeout'));
+
+    const results = await service.retrieve(input);
+
+    expect(results.map((r) => r.product.id)).toEqual(['p1']);
+    expect((service as any).vectorSearch.search).not.toHaveBeenCalled();
+  });
+});
+
 describe('HybridRetrieverService — attribute scoring', () => {
   it('boosts score when product attributes match filter attributeNames', async () => {
     const { service, catalogService } = makeService();

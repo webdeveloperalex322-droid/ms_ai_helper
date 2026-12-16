@@ -16,12 +16,15 @@ import {
   violatesExclusions,
   type Diet,
 } from '../ingredient-exclusions';
+import { isSpicy } from '../spiciness';
 
 export type { Diet };
 export type CatalogSort = 'price' | 'calories';
 
 /** Chopsticks, sauces and the like: in the menu, but not an answer to "what should I eat". */
 const EXTRAS_CATEGORY = 'дополнительно';
+/** "Гохан для супа" sits among the soups, but it is a side of rice, not a dish to suggest. */
+const SIDE_DISH_NAME = /\sдля\s+супа$/i;
 
 export interface CatalogFilters {
   budgetMax?: number;
@@ -180,8 +183,12 @@ export class CatalogService {
 
     const hasCategory =
       filters.categoryIds?.length || filters.categoryNames?.length || filters.categorySlugs?.length;
-    if ((filters.diet || filters.sort) && !hasCategory) {
+    if ((filters.diet || filters.sort || filters.spicy) && !hasCategory) {
       results = results.filter((p) => p.categoryName?.toLowerCase() !== EXTRAS_CATEGORY);
+    }
+
+    if (filters.diet || filters.sort) {
+      results = results.filter((p) => !SIDE_DISH_NAME.test(p.name.trim()));
     }
 
     if (filters.sort) results = sortProducts(results, filters.sort);
@@ -189,6 +196,8 @@ export class CatalogService {
     if (filters.preferredIngredients?.length) {
       results = results.filter((p) => matchesAny(p, filters.preferredIngredients!));
     }
+
+    if (filters.spicy === true) results = results.filter(isSpicy);
 
     if (filters.spicy === false) {
       results = results.filter(

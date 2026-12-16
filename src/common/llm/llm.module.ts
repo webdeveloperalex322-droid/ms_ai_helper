@@ -1,16 +1,17 @@
 import { Global, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createLlmClient } from './create-llm-client';
 import { LLM_CLIENT_TOKEN } from './llm-client.interface';
-import { AitunnelOpenAIClientService } from './aitunnel-openai-client.service';
 
 @Global()
 @Module({
   providers: [
-    AitunnelOpenAIClientService,
     {
       provide: LLM_CLIENT_TOKEN,
-      useExisting: AitunnelOpenAIClientService,
+      inject: [ConfigService],
+      useFactory: createLlmClient,
     },
   ],
-  exports: [LLM_CLIENT_TOKEN, AitunnelOpenAIClientService],
+  exports: [LLM_CLIENT_TOKEN],
 })
 export class LlmModule {}

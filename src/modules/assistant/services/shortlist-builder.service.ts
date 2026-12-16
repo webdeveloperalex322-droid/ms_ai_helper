@@ -34,6 +34,7 @@ export class ShortlistBuilderService {
     br: string,
     target: string,
     retrievalQuery?: string,
+    message?: string,
   ): Promise<ShortlistResult> {
     const slots = intentResult.slots;
 
@@ -61,7 +62,14 @@ export class ShortlistBuilderService {
 
     const query = retrievalQuery ?? this.buildQuery(intentResult);
 
-    const request = { rn, br, target, shortlistSize: 30 };
+    // The message is already embedded by now, which saves a request. Not with exclusions: the vector
+    // of "без рыбы" is closest to fish, and those hits are then filtered out.
+    const excludes = Boolean(
+      slots.excluded_ingredients?.length || slots.diet || slots.allergy_risk,
+    );
+    const semanticQuery = retrievalQuery || excludes ? undefined : message;
+
+    const request = { rn, br, target, shortlistSize: 30, semanticQuery };
     let candidates = await this.hybridRetriever.retrieve({ ...request, query, filters });
 
     // The directory is shared by all cities, so a category may have no products here ("Пицца" in

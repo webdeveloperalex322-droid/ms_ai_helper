@@ -80,7 +80,7 @@ function build(
   const llmProvider = { rerankAndAnswer: vi.fn() } as any;
   const validator = { validate: vi.fn() } as any;
   const config = { get: () => undefined } as any;
-  const infoAnswer = { answer: vi.fn(async () => opts.info ?? ANSWER) } as any;
+  const infoAnswer = { prefetch: vi.fn(), answer: vi.fn(async () => opts.info ?? ANSWER) } as any;
 
   const orchestrator = new AssistantOrchestratorService(
     db as any,
