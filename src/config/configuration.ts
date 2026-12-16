@@ -226,6 +226,11 @@ const configSchema = z.object({
   OPENAI_BASE_URL: z.string().url().default('https://api.aitunnel.ru/v1/'),
   LLM_MODEL: z.string().default('gpt-4o-mini'),
   LLM_MAX_TOKENS: z.coerce.number().default(1500),
+  /** Only for reasoning models; `none` answers faster. Empty: the provider's default. */
+  LLM_REASONING_EFFORT: z
+    .enum(['', 'none', 'low', 'medium', 'high'])
+    .optional()
+    .transform((value) => value || undefined),
 
   EMBEDDING_PROVIDER: z.enum(['mock', 'openai']).default('mock'),
   EMBEDDING_MODEL: z.string().default('text-embedding-3-small'),
@@ -234,6 +239,8 @@ const configSchema = z.object({
   MAX_CANDIDATES_FOR_LLM: z.coerce.number().default(30),
   MAX_CARDS_IN_RESPONSE: z.coerce.number().default(5),
   LLM_TIMEOUT_MS: z.coerce.number().default(6000),
+  /** Given to guests who complain or ask about their order. */
+  SUPPORT_PHONE: z.string().default('8 (800) 707-55-50'),
   SESSION_TTL_MINUTES: z.coerce.number().default(60),
 
   // Suggestion set selection (spec 012). The screen shows a short rotating set

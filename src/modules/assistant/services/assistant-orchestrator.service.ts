@@ -13,10 +13,14 @@ import { ShortlistBuilderService } from './shortlist-builder.service';
 import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
 import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
+import { withDietNotice } from './diet-policy';
+import { complaintReply } from './guest-request';
 import { InfoAnswerService } from './info-answer.service';
 import { LLM_PROVIDER_TOKEN, LLMProvider, IntentResult } from '../providers/llm.provider.interface';
 import { eq, and, count } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
+
+const DEFAULT_SUPPORT_PHONE = '8 (800) 707-55-50';
 
 export interface AssistantRequest {
   requestId?: string;
@@ -139,7 +143,23 @@ export class AssistantOrchestratorService {
         return this.buildResponse(requestId, resp);
       }
 
-      // 2. Handle unsupported intent
+      // 2. Complaint or order status: we cannot see orders, so hand over to the support line.
+      if (intentResult.intent === 'complaint') {
+        const phone = this.config.get<string>('SUPPORT_PHONE') ?? DEFAULT_SUPPORT_PHONE;
+        await this.logRequest(
+          requestId,
+          request,
+          intentResult,
+          [],
+          [],
+          'complaint',
+          Date.now() - start,
+          false,
+        );
+        return this.buildResponse(requestId, complaintReply(request.userMessage, phone));
+      }
+
+      // 2a. Handle unsupported intent
       if (intentResult.intent === 'unsupported') {
         const resp = this.fallback.forUnsupportedIntent();
         await this.logRequest(
@@ -183,7 +203,10 @@ export class AssistantOrchestratorService {
         );
         return this.buildResponse(requestId, refusal);
       }
-      const isAllergy = isAllergyRequest(request.userMessage, intentResult.slots);
+      const slots = intentResult.slots;
+      const isAllergy = isAllergyRequest(request.userMessage, slots);
+      const withNotices = (answer: AssistantResponse) =>
+        withDietNotice(isAllergy ? withAllergyNotice(answer, slots) : answer, slots, { isAllergy });
 
       // 3. Build shortlist
       const { candidates: shortlist, categoryLabel } = await this.shortlistBuilder.buildWithContext(
@@ -208,7 +231,8 @@ export class AssistantOrchestratorService {
           Date.now() - start,
           true,
         );
-        return this.buildResponse(requestId, resp);
+        const answer = this.buildResponse(requestId, resp);
+        return slots.diet && !isAllergy ? withNotices(answer) : answer;
       }
 
       const shortlistIds = shortlist.map((c) => c.product_id);
@@ -243,8 +267,7 @@ export class AssistantOrchestratorService {
           Date.now() - start,
           true,
         );
-        const answer = this.buildResponse(requestId, resp);
-        return isAllergy ? withAllergyNotice(answer, intentResult.slots) : answer;
+        return withNotices(this.buildResponse(requestId, resp));
       }
 
       // 5. Validate
@@ -306,7 +329,7 @@ export class AssistantOrchestratorService {
         need_clarification: sanitized.need_clarification ?? false,
         clarification_question: sanitized.clarification_question ?? null,
       };
-      return isAllergy ? withAllergyNotice(answer, intentResult.slots) : answer;
+      return withNotices(answer);
     } catch (err) {
       this.logger.error(`Orchestrator error: ${err}`);
       const resp = this.fallback.forInvalidResponse();

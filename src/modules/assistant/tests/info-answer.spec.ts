@@ -34,6 +34,14 @@ const DELIVERY = passage(
 );
 const BONUS = passage('c2', 'https://x/bonus', 'Бонусы', 'Бонусы\nКешбэк до 10%.', 0.6);
 
+const RESTAURANTS = passage(
+  'c9',
+  'https://x/our-restourants',
+  'Наши рестораны',
+  'ул. Ямская 102',
+  1,
+);
+
 const request = { question: 'как оплатить заказ', rn: 'rn', br: 'br', target: 'WEB' };
 
 function build(opts: {
@@ -46,6 +54,7 @@ function build(opts: {
       if (opts.passages instanceof Error) throw opts.passages;
       return opts.passages ?? [DELIVERY, BONUS];
     }),
+    restaurantPassages: vi.fn(async () => [RESTAURANTS]),
   } as any;
 
   const answerFromKnowledge = vi.fn(
@@ -183,5 +192,16 @@ describe('InfoAnswerService.answer', () => {
     });
     const result = await service.answer(request);
     expect(result.reply_text).toBe('Это уточните состав у ресторана.');
+  });
+});
+
+describe('InfoAnswerService — restaurants', () => {
+  it('always shows the model the page with addresses and hours', async () => {
+    const { service, answerFromKnowledge } = build({}) as any;
+    await service.answer({ ...request, question: 'До скольки вы работаете?' });
+    expect(answerFromKnowledge.mock.calls[0][0].passages[0].id).toBe('c9');
+
+    await service.answer(request);
+    expect(answerFromKnowledge.mock.calls[1][0].passages.map((p: any) => p.id)).not.toContain('c9');
   });
 });

@@ -1,3 +1,5 @@
+import type { CatalogSort, Diet } from '../../catalog/services/catalog.service';
+
 export const LLM_PROVIDER_TOKEN = 'LLM_PROVIDER';
 
 export interface IntentParseInput {
@@ -26,6 +28,9 @@ export interface IntentResult {
     allergy_risk?: boolean;
     /** Upper calorie bound, in the unit the catalogue provider reports (spec 012). */
     calories_max?: number | null;
+    /** Set by the code from the guest's words, never by the model (spec 017). */
+    diet?: Diet;
+    sort?: CatalogSort;
   };
   need_clarification: boolean;
   clarification_question?: string | null;
@@ -42,6 +47,8 @@ export interface ProductCandidate {
   allergens?: string[];
   tags?: string[];
   category_id?: string;
+  /** kcal per 100 g, as the catalogue reports it. */
+  calories?: number;
 }
 
 export interface RerankerInput {

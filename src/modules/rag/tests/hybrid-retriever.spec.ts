@@ -194,3 +194,30 @@ describe('HybridRetrieverService — category completeness', () => {
     expect(results.map((r) => r.product.id)).toEqual(['p1']);
   });
 });
+
+describe('HybridRetrieverService — whole-menu requests', () => {
+  const input = { query: 'роллы суши', rn: 'rn', br: 'br', target: 'WEB' };
+
+  it('returns a sorted menu in the order of the catalogue, not of the search', async () => {
+    const { service, catalogService } = makeService();
+    const menu = ['p3', 'p2', 'p1'].map((id) => makeProduct({ id }));
+    catalogService.findByCity.mockResolvedValue(menu);
+
+    const results = await service.retrieve({
+      ...input,
+      filters: { sort: 'price' },
+      shortlistSize: 2,
+    });
+
+    expect(results.map((r) => r.product.id)).toEqual(['p3', 'p2']);
+  });
+
+  it('adds dishes that fit the diet but were missed by the search', async () => {
+    const { service, catalogService } = makeService();
+    catalogService.findByCity.mockResolvedValue([makeProduct({ id: 'p9' })]);
+
+    const results = await service.retrieve({ ...input, filters: { diet: 'vegetarian' } });
+
+    expect(results.map((r) => r.product.id)).toEqual(['p9']);
+  });
+});

@@ -9,6 +9,7 @@ import {
   LLMProvider,
   type KnowledgeAnswerResult,
 } from '../providers/llm.provider.interface';
+import { asksAboutRestaurants } from './guest-request';
 import { ResponseValidatorService } from './response-validator.service';
 import {
   FallbackService,
@@ -58,12 +59,19 @@ export class InfoAnswerService {
   ) {}
 
   async answer(request: InfoAnswerRequest): Promise<InfoAnswerResult> {
-    const passages = await this.search
+    const found = await this.search
       .search({ query: request.question, rn: request.rn, br: request.br, topK: INFO_TOP_K })
       .catch((err) => {
         this.logger.warn(`Knowledge search failed: ${err}`);
         return [] as KnowledgePassage[];
       });
+
+    // Similarity search misses this page: it holds addresses and times, not the guest's words.
+    const pinned = asksAboutRestaurants(request.question)
+      ? await this.search.restaurantPassages(request.rn, request.br).catch(() => [])
+      : [];
+    const pinnedIds = new Set(pinned.map((p) => p.chunkId));
+    const passages = [...pinned, ...found.filter((p) => !pinnedIds.has(p.chunkId))];
 
     if (passages.length === 0) {
       return { kind: 'empty', reply_text: '', quick_replies: [], actions: [], sources: [] };

@@ -108,3 +108,29 @@ describe('ShortlistBuilderService — category resolution', () => {
     expect(result.candidates).toEqual([]);
   });
 });
+
+describe('ShortlistBuilderService — category without products in the city', () => {
+  const pizza = {
+    categoryIds: ['c'],
+    categorySlugs: ['monopizza'],
+    labels: ['Пицца'],
+    matched: true,
+  };
+
+  it('looks for similar dishes in the whole menu', async () => {
+    const { service, hybridRetriever } = makeService(pizza);
+    await service.build(makeIntent({ category: 'monopizza' }), RN, BR, TARGET);
+
+    const retry = hybridRetriever.retrieve.mock.calls[1][0];
+    expect(retry.query).toContain('Пицца');
+    expect(retry.filters.categorySlugs).toBeUndefined();
+  });
+
+  it('stays empty when the guest set other limits or chose a preset', async () => {
+    const { service, hybridRetriever } = makeService(pizza);
+    const excluded = { category: 'monopizza', excluded_ingredients: ['рыба'], allergy_risk: true };
+    await service.build(makeIntent(excluded), RN, BR, TARGET);
+    await service.build(makeIntent({ category: 'monopizza' }), RN, BR, TARGET, 'пицца');
+    expect(hybridRetriever.retrieve).toHaveBeenCalledTimes(2);
+  });
+});

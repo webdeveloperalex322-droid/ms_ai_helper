@@ -12,8 +12,16 @@ import { eq, and, lte, inArray, or, sql, SQL } from 'drizzle-orm';
 import {
   buildCompositionIndex,
   hasCompositeEntry,
+  violatesDiet,
   violatesExclusions,
+  type Diet,
 } from '../ingredient-exclusions';
+
+export type { Diet };
+export type CatalogSort = 'price' | 'calories';
+
+/** Chopsticks, sauces and the like: in the menu, but not an answer to "what should I eat". */
+const EXTRAS_CATEGORY = 'дополнительно';
 
 export interface CatalogFilters {
   budgetMax?: number;
@@ -31,6 +39,10 @@ export interface CatalogFilters {
   excludedIngredients?: string[];
   /** The exclusion is an allergy: also drop dishes with sauces of undisclosed composition. */
   allergy?: boolean;
+  /** Keep only the dishes whose composition fits the diet. */
+  diet?: Diet;
+  /** Cheapest or lightest first; applied to the whole menu, not to the search hits. */
+  sort?: CatalogSort;
   spicy?: boolean;
   /**
    * Upper calorie bound, in the unit the catalogue provider reports. Products
@@ -61,6 +73,13 @@ function matchesAny(product: { ingredients: unknown }, needles: string[]): boole
     const value = needle.trim().toLowerCase();
     return value.length > 0 && haystack.some((entry) => entry.includes(value));
   });
+}
+
+/** A dish without a calorie figure cannot be called a light one, so it is left out. */
+function sortProducts(list: ProductWithCityData[], sort: CatalogSort): ProductWithCityData[] {
+  const value = (p: ProductWithCityData) =>
+    parseFloat(String(sort === 'price' ? p.cityProduct.price : p.calories));
+  return list.filter((p) => value(p) > 0).sort((a, b) => value(a) - value(b));
 }
 
 @Injectable()
@@ -152,6 +171,20 @@ export class CatalogService {
           !violatesExclusions(p, filters.excludedIngredients!, index, { allergy: filters.allergy }),
       );
     }
+
+    if (filters.diet) {
+      const diet = filters.diet;
+      const index = results.some(hasCompositeEntry) ? await this.loadCompositions(rn) : undefined;
+      results = results.filter((p) => !violatesDiet(p, diet, index));
+    }
+
+    const hasCategory =
+      filters.categoryIds?.length || filters.categoryNames?.length || filters.categorySlugs?.length;
+    if ((filters.diet || filters.sort) && !hasCategory) {
+      results = results.filter((p) => p.categoryName?.toLowerCase() !== EXTRAS_CATEGORY);
+    }
+
+    if (filters.sort) results = sortProducts(results, filters.sort);
 
     if (filters.preferredIngredients?.length) {
       results = results.filter((p) => matchesAny(p, filters.preferredIngredients!));
