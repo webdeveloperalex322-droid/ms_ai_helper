@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildCompositionIndex,
   hasCompositeEntry,
+  isRecognisedExclusion,
   violatesExclusions,
 } from '../ingredient-exclusions';
 
@@ -26,6 +27,7 @@ describe('violatesExclusions — concepts', () => {
     ['краб-микс соус', 'рыба'],
     ['Креветки панко', 'креветка'],
     ['Креветка в панировке', 'креветки'],
+    ['рисовые шарики (том ям)', 'креветка'],
     ['Мидии', 'морепродукты'],
     ['кальмар', 'морепродуктов'],
     ['краб-микс', 'морепродукты'],
@@ -106,5 +108,14 @@ describe('violatesExclusions — sets', () => {
   it('recognises composite products', () => {
     expect(hasCompositeEntry(product('Сет', ['Ролл Куритос (8 шт)']))).toBe(true);
     expect(hasCompositeEntry(product('Ролл', ['рис', 'нори']))).toBe(false);
+  });
+});
+
+describe('isRecognisedExclusion', () => {
+  it('tells dictionary concepts from free text', () => {
+    expect(isRecognisedExclusion('рыбу')).toBe(true);
+    expect(isRecognisedExclusion('Креветки')).toBe(true);
+    expect(isRecognisedExclusion('орехи')).toBe(false);
+    expect(isRecognisedExclusion('')).toBe(false);
   });
 });

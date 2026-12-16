@@ -137,4 +137,52 @@ describe('ResponseValidatorService', () => {
     expect(result.sanitized.selected).toEqual([]);
     expect(result.errors.some((e) => e.code === 'EXCLUDED_INGREDIENT')).toBe(true);
   });
+
+  it.each([
+    'Мы подобрали для вас безопасные роллы без рыбы.',
+    'Эти блюда абсолютно безопасны.',
+    'Роллы подходят аллергикам.',
+    'Гипоаллергенный выбор.',
+  ])('removes a safety claim in any word form: %s', async (claim) => {
+    const validator = new ResponseValidatorService(makeCatalogService());
+    const result = await validator.validate(
+      { selected: [], reply_text: `${claim} Попробуйте Куритос!` },
+      makeContext(),
+    );
+
+    expect(result.errors.some((e) => e.code === 'ALLERGY_SAFETY_CLAIM')).toBe(true);
+    expect(result.sanitized.reply_text).toBe('Попробуйте Куритос!');
+  });
+
+  it('never leaves the reply empty after removing a claim', async () => {
+    const validator = new ResponseValidatorService(makeCatalogService());
+    const result = await validator.validate(
+      { selected: [], reply_text: 'Это безопасные роллы.' },
+      makeContext(),
+    );
+
+    expect(result.sanitized.reply_text).toBe('Вот что нашлось по вашему запросу.');
+  });
+
+  it('cleans safety claims out of card reasons and quick replies', async () => {
+    const product = {
+      name: 'Ролл Куритос',
+      cityProduct: { isAvailable: true, isValid: true, price: '269' },
+      ingredients: ['курица'],
+      allergens: null,
+      tags: [],
+    };
+    const validator = new ResponseValidatorService(makeCatalogService(product));
+    const result = await validator.validate(
+      {
+        selected: [{ product_id: 'p1', reason: 'безопасный выбор' }],
+        reply_text: 'Вот роллы',
+        quick_replies: ['Безопасные сеты', 'Показать сеты'],
+      },
+      makeContext(),
+    );
+
+    expect(result.sanitized.selected[0].reason).toBe('подходит под запрос');
+    expect(result.sanitized.quick_replies).toEqual(['Показать сеты']);
+  });
 });
