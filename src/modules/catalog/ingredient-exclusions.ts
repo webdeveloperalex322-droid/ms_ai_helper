@@ -16,9 +16,10 @@ const SALMON = ['лосос', 'сяке', 'семг'];
 const EEL = ['угор', 'угр', 'унаги'];
 const TUNA = ['тунец', 'тунц'];
 const CAVIAR = ['икр', 'масаг', 'тобик'];
-const SHRIMP = ['креветк', 'креветоч', 'эби'];
+// Tom yam paste is normally made with shrimp.
+const SHRIMP = ['креветк', 'креветоч', 'эби', 'том ям', 'ракообразн'];
 // The menu's "краб-микс" is surimi: white fish flavoured as crab.
-const CRAB = ['краб', 'сурими'];
+const CRAB = ['краб', 'сурими', 'ракообразн'];
 // Tom yam paste, miso broth and oyster sauce normally contain fish or shellfish. They stay here
 // until the kitchen confirms otherwise (spec 013, Assumptions).
 const BROTHS = ['том ям', 'мисо', 'бонито', 'даси'];
@@ -98,6 +99,18 @@ function words(value: string): string[] {
   return lower(value)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
+}
+
+function stemsFor(term: string): string[] {
+  const termWords = words(term);
+  return CONCEPTS.filter(({ trigger }) => termWords.some((w) => trigger.test(w))).flatMap(
+    (concept) => concept.stems,
+  );
+}
+
+/** Whether the dictionary knows how the menu spells this exclusion. */
+export function isRecognisedExclusion(term: string): boolean {
+  return stemsFor(term).length > 0;
 }
 
 /** Canonical dish name: no piece counts, weights, punctuation or the word "ролл". */
@@ -182,10 +195,7 @@ export function violatesExclusions(
     const term = lower(raw);
     if (!term) return false;
 
-    const termWords = words(term);
-    const stems = CONCEPTS.filter(({ trigger }) => termWords.some((w) => trigger.test(w))).flatMap(
-      (concept) => concept.stems,
-    );
+    const stems = stemsFor(term);
     const isConcept = stems.length > 0;
     // Terms outside the dictionary keep the substring rule of ADR-016.
     const matches = isConcept

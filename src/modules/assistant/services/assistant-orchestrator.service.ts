@@ -12,6 +12,7 @@ import { IntentSlotParserService } from './intent-slot-parser.service';
 import { ShortlistBuilderService } from './shortlist-builder.service';
 import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
+import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
 import { InfoAnswerService } from './info-answer.service';
 import { LLM_PROVIDER_TOKEN, LLMProvider, IntentResult } from '../providers/llm.provider.interface';
 import { eq, and, count } from 'drizzle-orm';
@@ -166,6 +167,24 @@ export class AssistantOrchestratorService {
         );
       }
 
+      // 2c. Allergy: the wording is ours, not the model's, and an allergen we cannot recognise
+      // in a composition gets no suggestions at all (spec 013, FR-013, FR-014).
+      const refusal = allergyRefusal(request.userMessage, intentResult.slots);
+      if (refusal) {
+        await this.logRequest(
+          requestId,
+          request,
+          intentResult,
+          [],
+          [],
+          'allergy_unverifiable',
+          Date.now() - start,
+          true,
+        );
+        return this.buildResponse(requestId, refusal);
+      }
+      const isAllergy = isAllergyRequest(request.userMessage, intentResult.slots);
+
       // 3. Build shortlist
       const { candidates: shortlist, categoryLabel } = await this.shortlistBuilder.buildWithContext(
         intentResult,
@@ -224,7 +243,8 @@ export class AssistantOrchestratorService {
           Date.now() - start,
           true,
         );
-        return this.buildResponse(requestId, resp);
+        const answer = this.buildResponse(requestId, resp);
+        return isAllergy ? withAllergyNotice(answer, intentResult.slots) : answer;
       }
 
       // 5. Validate
@@ -275,7 +295,7 @@ export class AssistantOrchestratorService {
         false,
       );
 
-      return {
+      const answer: AssistantResponse = {
         request_id: requestId,
         reply_text: sanitized.reply_text,
         cards,
@@ -286,6 +306,7 @@ export class AssistantOrchestratorService {
         need_clarification: sanitized.need_clarification ?? false,
         clarification_question: sanitized.clarification_question ?? null,
       };
+      return isAllergy ? withAllergyNotice(answer, intentResult.slots) : answer;
     } catch (err) {
       this.logger.error(`Orchestrator error: ${err}`);
       const resp = this.fallback.forInvalidResponse();

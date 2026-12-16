@@ -33,6 +33,16 @@ const ALLERGY_SAFETY_PATTERNS = [
   'не содержит аллергенов',
 ];
 
+/**
+ * Any safety promise about a dish, in any word form. Product answers only: a service answer may
+ * legitimately speak of a "безопасная оплата".
+ */
+const SAFETY_CLAIM =
+  /безопасн|безвредн|гипоаллерген|аллергик|(не содерж|без|нет)\p{L}*\s+аллерген|не вызов\p{L}*\s+аллерг/iu;
+
+const NEUTRAL_REASON = 'подходит под запрос';
+const NEUTRAL_REPLY = 'Вот что нашлось по вашему запросу.';
+
 const MAX_FREE_TEXT_CHARS = 1200;
 
 const BANNED_TOPICS = [
@@ -81,7 +91,10 @@ export class ResponseValidatorService {
       valid: errors.length === 0 && truncatedCards.length === response.selected.length,
       sanitized: {
         ...response,
-        selected: truncatedCards,
+        selected: truncatedCards.map((card) =>
+          SAFETY_CLAIM.test(card.reason ?? '') ? { ...card, reason: NEUTRAL_REASON } : card,
+        ),
+        quick_replies: response.quick_replies?.filter((reply) => !SAFETY_CLAIM.test(reply)),
         reply_text: sanitizedReplyText,
       },
       errors,
@@ -161,11 +174,8 @@ export class ResponseValidatorService {
     const errors: ValidationError[] = [];
 
     // Allergy safety phrases
-    for (const pattern of ALLERGY_SAFETY_PATTERNS) {
-      if (text.toLowerCase().includes(pattern.toLowerCase())) {
-        errors.push({ code: 'ALLERGY_SAFETY_CLAIM', detail: pattern });
-      }
-    }
+    const claim = text.match(SAFETY_CLAIM);
+    if (claim) errors.push({ code: 'ALLERGY_SAFETY_CLAIM', detail: claim[0] });
 
     // Banned topics
     for (const topic of BANNED_TOPICS) {
@@ -185,13 +195,15 @@ export class ResponseValidatorService {
   }
 
   private sanitizeText(text: string, _context: ValidationContext): string {
-    let sanitized = text;
+    if (!SAFETY_CLAIM.test(text)) return text;
 
-    for (const pattern of ALLERGY_SAFETY_PATTERNS) {
-      sanitized = sanitized.replace(new RegExp(pattern, 'gi'), 'уточните состав у ресторана');
-    }
-
-    return sanitized;
+    // Drop the whole sentence: cutting the word out would leave the promise implied.
+    const kept = text
+      .split(/(?<=[.!?…])\s+/)
+      .filter((sentence) => !SAFETY_CLAIM.test(sentence))
+      .join(' ')
+      .trim();
+    return kept || NEUTRAL_REPLY;
   }
 
   /**
