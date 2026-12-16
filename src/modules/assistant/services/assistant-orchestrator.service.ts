@@ -7,6 +7,7 @@ import {
   cities,
   cityProducts,
   products,
+  type CachedSuggestionAnswer,
 } from '../../../database/schema';
 import { IntentSlotParserService } from './intent-slot-parser.service';
 import { ShortlistBuilderService } from './shortlist-builder.service';
@@ -16,6 +17,11 @@ import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-p
 import { withDietNotice } from './diet-policy';
 import { complaintReply } from './guest-request';
 import { InfoAnswerService } from './info-answer.service';
+import { normalizeMessage } from './normalize-message';
+import {
+  SuggestionAnswerCacheService,
+  type SuggestionCacheKey,
+} from './suggestion-answer-cache.service';
 import { LLM_PROVIDER_TOKEN, LLMProvider, IntentResult } from '../providers/llm.provider.interface';
 import { eq, and, count } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
@@ -53,6 +59,22 @@ export interface AssistantResponse {
   debug?: any;
 }
 
+/** Stores a fresh answer to the suggestion; does nothing when the answer must not be cached. */
+type RememberAnswer = (answer: AssistantResponse) => Promise<void>;
+
+const showProducts = (cards: AssistantResponse['cards']) => [
+  { type: 'show_products', product_ids: cards.map((c) => c.product_id) },
+];
+
+const toCached = (answer: AssistantResponse): CachedSuggestionAnswer => ({
+  reply_text: answer.reply_text,
+  selected: answer.cards.map(({ product_id, reason }) => ({ product_id, reason })),
+  quick_replies: answer.quick_replies,
+  actions: answer.cards.length ? [] : answer.actions,
+  need_clarification: answer.need_clarification,
+  clarification_question: answer.clarification_question ?? null,
+});
+
 @Injectable()
 export class AssistantOrchestratorService {
   private readonly logger = new Logger(AssistantOrchestratorService.name);
@@ -66,6 +88,7 @@ export class AssistantOrchestratorService {
     private readonly fallback: FallbackService,
     private readonly config: ConfigService,
     private readonly infoAnswer: InfoAnswerService,
+    private readonly answerCache: SuggestionAnswerCacheService,
   ) {}
 
   async handle(request: AssistantRequest): Promise<AssistantResponse> {
@@ -103,6 +126,7 @@ export class AssistantOrchestratorService {
     let intentResult: IntentResult;
     let retrievalQuery: string | undefined;
     let fallbackPayload: any = null;
+    let remember: RememberAnswer = async () => undefined;
 
     try {
       // 1. Resolve intent from suggestion or user message
@@ -125,6 +149,7 @@ export class AssistantOrchestratorService {
             'suggestion_not_found',
             Date.now() - start,
             true,
+            resp.reply_text,
           );
           return this.buildResponse(requestId, resp);
         }
@@ -132,6 +157,37 @@ export class AssistantOrchestratorService {
         intentResult = this.intentParser.parseFromPayload(suggestionResult.payload);
         retrievalQuery = suggestionResult.payload.retrieval_query;
         fallbackPayload = suggestionResult.fallbackPayload;
+
+        // Words sent along with the suggestion change the answer, and allergies are never cached.
+        if (!request.userMessage && !isAllergyRequest(undefined, intentResult.slots)) {
+          const key: SuggestionCacheKey = {
+            rn: request.rn,
+            br: request.br,
+            target: request.target,
+            suggestionId: request.suggestionId,
+          };
+          const fingerprint = await this.answerCache.fingerprint(key, suggestionResult);
+          if (fingerprint) {
+            const cached = await this.answerCache.get(key, fingerprint);
+            const answer = cached && (await this.fromCache(requestId, request, cached));
+            if (answer) {
+              await this.logRequest(
+                requestId,
+                request,
+                intentResult,
+                [],
+                answer.cards.map((c) => c.product_id),
+                'valid',
+                Date.now() - start,
+                false,
+                answer.reply_text,
+                { cacheHit: true },
+              );
+              return answer;
+            }
+            remember = (fresh) => this.answerCache.put(key, fingerprint, toCached(fresh));
+          }
+        }
       } else if (request.userMessage) {
         this.infoAnswer.prefetch(request.userMessage);
         intentResult = await this.intentParser.parse(request.userMessage, {
@@ -147,6 +203,7 @@ export class AssistantOrchestratorService {
       // 2. Complaint or order status: we cannot see orders, so hand over to the support line.
       if (intentResult.intent === 'complaint') {
         const phone = this.config.get<string>('SUPPORT_PHONE') ?? DEFAULT_SUPPORT_PHONE;
+        const reply = complaintReply(request.userMessage, phone);
         await this.logRequest(
           requestId,
           request,
@@ -156,8 +213,9 @@ export class AssistantOrchestratorService {
           'complaint',
           Date.now() - start,
           false,
+          reply.reply_text,
         );
-        return this.buildResponse(requestId, complaintReply(request.userMessage, phone));
+        return this.buildResponse(requestId, reply);
       }
 
       // 2a. Handle unsupported intent
@@ -172,6 +230,7 @@ export class AssistantOrchestratorService {
           'unsupported_intent',
           Date.now() - start,
           true,
+          resp.reply_text,
         );
         return this.buildResponse(requestId, resp);
       }
@@ -185,6 +244,7 @@ export class AssistantOrchestratorService {
           request.userMessage ?? retrievalQuery ?? '',
           fallbackPayload,
           start,
+          remember,
         );
       }
 
@@ -201,6 +261,7 @@ export class AssistantOrchestratorService {
           'allergy_unverifiable',
           Date.now() - start,
           true,
+          refusal.reply_text,
         );
         return this.buildResponse(requestId, refusal);
       }
@@ -223,6 +284,8 @@ export class AssistantOrchestratorService {
         const resp = request.suggestionId
           ? this.fallback.forSuggestionEmpty(fallbackPayload)
           : this.fallback.forEmptyResult(intentResult.slots, categoryLabel);
+        const built = this.buildResponse(requestId, resp);
+        const answer = slots.diet && !isAllergy ? withNotices(built) : built;
         await this.logRequest(
           requestId,
           request,
@@ -232,9 +295,9 @@ export class AssistantOrchestratorService {
           'empty_result',
           Date.now() - start,
           true,
+          answer.reply_text,
         );
-        const answer = this.buildResponse(requestId, resp);
-        return slots.diet && !isAllergy ? withNotices(answer) : answer;
+        return answer;
       }
 
       const shortlistIds = shortlist.map((c) => c.product_id);
@@ -258,7 +321,9 @@ export class AssistantOrchestratorService {
         ]);
       } catch (err) {
         this.logger.warn(`LLM failed: ${err}. Using fallback.`);
-        const resp = this.fallback.forLLMTimeout(shortlist);
+        const answer = withNotices(
+          this.buildResponse(requestId, this.fallback.forLLMTimeout(shortlist)),
+        );
         await this.logRequest(
           requestId,
           request,
@@ -268,8 +333,9 @@ export class AssistantOrchestratorService {
           'llm_timeout',
           Date.now() - start,
           true,
+          answer.reply_text,
         );
-        return withNotices(this.buildResponse(requestId, resp));
+        return answer;
       }
 
       // 5. Validate
@@ -293,6 +359,7 @@ export class AssistantOrchestratorService {
           'validation_all_failed',
           Date.now() - start,
           true,
+          resp.reply_text,
         );
         return this.buildResponse(requestId, resp);
       }
@@ -308,6 +375,16 @@ export class AssistantOrchestratorService {
         request.target,
       );
 
+      const answer = withNotices({
+        request_id: requestId,
+        reply_text: sanitized.reply_text,
+        cards,
+        quick_replies: sanitized.quick_replies ?? [],
+        actions: cards.length ? showProducts(cards) : [],
+        need_clarification: sanitized.need_clarification ?? false,
+        clarification_question: sanitized.clarification_question ?? null,
+      });
+
       // 7. Log
       await this.logRequest(
         requestId,
@@ -318,20 +395,11 @@ export class AssistantOrchestratorService {
         validationResult.valid ? 'valid' : 'partially_valid',
         Date.now() - start,
         false,
+        answer.reply_text,
       );
+      if (answer.cards.length) await remember(answer);
 
-      const answer: AssistantResponse = {
-        request_id: requestId,
-        reply_text: sanitized.reply_text,
-        cards,
-        quick_replies: sanitized.quick_replies ?? [],
-        actions: cards.length
-          ? [{ type: 'show_products', product_ids: cards.map((c) => c.product_id) }]
-          : [],
-        need_clarification: sanitized.need_clarification ?? false,
-        clarification_question: sanitized.clarification_question ?? null,
-      };
-      return withNotices(answer);
+      return answer;
     } catch (err) {
       this.logger.error(`Orchestrator error: ${err}`);
       const resp = this.fallback.forInvalidResponse();
@@ -344,6 +412,7 @@ export class AssistantOrchestratorService {
         'orchestrator_error',
         Date.now() - start,
         true,
+        resp.reply_text,
       ).catch(() => {});
       return this.buildResponse(requestId, resp);
     }
@@ -356,6 +425,7 @@ export class AssistantOrchestratorService {
     question: string,
     fallbackPayload: { reply_text: string; quick_replies: string[] } | null,
     start: number,
+    remember: RememberAnswer,
   ): Promise<AssistantResponse> {
     const info = await this.infoAnswer.answer({
       question,
@@ -378,7 +448,8 @@ export class AssistantOrchestratorService {
         'info_empty',
         Date.now() - start,
         true,
-        { kind: 'info', sources: [], not_found: true },
+        resp.reply_text,
+        { llmResponse: { kind: 'info', sources: [], not_found: true } },
       );
       return this.buildResponse(requestId, resp);
     }
@@ -392,10 +463,17 @@ export class AssistantOrchestratorService {
       `info_${info.kind}`,
       Date.now() - start,
       info.kind === 'timeout',
-      { kind: 'info', sources: info.sources, not_found: info.kind === 'not_found' },
+      info.reply_text,
+      {
+        llmResponse: {
+          kind: 'info',
+          sources: info.sources,
+          not_found: info.kind === 'not_found',
+        },
+      },
     );
 
-    return {
+    const answer: AssistantResponse = {
       request_id: requestId,
       reply_text: info.reply_text,
       cards: [],
@@ -403,6 +481,28 @@ export class AssistantOrchestratorService {
       actions: info.actions,
       need_clarification: false,
       clarification_question: null,
+    };
+    if (info.kind === 'answer') await remember(answer);
+    return answer;
+  }
+
+  /** Null when a dish is gone from the menu: the answer has to be built again. */
+  private async fromCache(
+    requestId: string,
+    request: AssistantRequest,
+    cached: CachedSuggestionAnswer,
+  ): Promise<AssistantResponse | null> {
+    const cards = await this.buildCards(cached.selected, request.rn, request.br, request.target);
+    if (cards.length < cached.selected.length) return null;
+
+    return {
+      request_id: requestId,
+      reply_text: cached.reply_text,
+      cards,
+      quick_replies: cached.quick_replies,
+      actions: cards.length ? showProducts(cards) : cached.actions,
+      need_clarification: cached.need_clarification,
+      clarification_question: cached.clarification_question,
     };
   }
 
@@ -512,17 +612,21 @@ export class AssistantOrchestratorService {
     validationStatus: string,
     latencyMs: number,
     fallbackUsed: boolean,
-    llmResponse?: Record<string, unknown>,
+    replyText: string,
+    extra: { llmResponse?: Record<string, unknown>; cacheHit?: boolean } = {},
   ): Promise<void> {
     try {
       await this.db.insert(aiLogs).values({
-        llmResponse: llmResponse ?? null,
+        llmResponse: extra.llmResponse ?? null,
+        replyText,
+        cacheHit: extra.cacheHit ?? false,
         requestId,
         sessionId: request.sessionId ?? null,
         rn: request.rn,
         br: request.br,
         target: request.target,
         userMessage: request.userMessage ?? null,
+        normalizedMessage: request.userMessage ? normalizeMessage(request.userMessage) : null,
         intent: intentResult?.intent ?? null,
         slots: intentResult?.slots ?? null,
         suggestionId: request.suggestionId ?? null,

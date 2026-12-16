@@ -111,6 +111,9 @@ describe('Database schema structure', () => {
       'validationStatus',
       'fallbackUsed',
       'latencyMs',
+      'normalizedMessage',
+      'replyText',
+      'cacheHit',
     ].forEach((col) => {
       expect(cols, `ai_logs missing column: ${col}`).toContain(col);
     });

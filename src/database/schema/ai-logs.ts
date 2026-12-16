@@ -27,6 +27,9 @@ export const aiLogs = pgTable(
     selectedProductIds: jsonb('selected_product_ids').$type<string[]>(),
     llmPromptVersion: text('llm_prompt_version'),
     llmResponse: jsonb('llm_response'),
+    /** What the guest read, notices included. */
+    replyText: text('reply_text'),
+    cacheHit: boolean('cache_hit').notNull().default(false),
     validationStatus: text('validation_status'),
     fallbackUsed: boolean('fallback_used').default(false),
     latencyMs: integer('latency_ms'),

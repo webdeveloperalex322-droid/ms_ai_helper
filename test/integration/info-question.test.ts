@@ -91,6 +91,7 @@ function build(
     new FallbackService(),
     config,
     infoAnswer,
+    { fingerprint: async () => null } as any,
   );
 
   return { orchestrator, logs, intentParser, shortlistBuilder, infoAnswer };
