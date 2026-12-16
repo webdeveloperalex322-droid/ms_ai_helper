@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   CategoryResolverService,
   LEGACY_CATEGORY_SLUGS,
@@ -55,6 +56,19 @@ describe('CategoryResolverService.resolve', () => {
     const result = await service.resolve(RN, TARGET, 'роллы');
 
     expect(result.categoryNames).toEqual(['Роллы', 'Премиальные роллы']);
+  });
+
+  it('returns the slugs that link products to the category on import', async () => {
+    const result = await service.resolve(RN, TARGET, 'напитки');
+
+    expect(result.categorySlugs).toEqual(['napitki']);
+  });
+
+  it('ignores the virtual aggregate category', async () => {
+    await service.resolve(RN, TARGET, 'напитки');
+
+    const { sql } = new PgDialect().sqlToQuery(db.where.mock.calls[0][0]);
+    expect(sql).toContain('"is_default"');
   });
 
   it('returns no names when nothing matched', async () => {

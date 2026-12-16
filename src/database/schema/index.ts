@@ -3,6 +3,7 @@ export * from './cities';
 export * from './categories';
 export * from './products';
 export * from './city-products';
+export * from './city-product-categories';
 export * from './product-chunks';
 export * from './product-embeddings';
 export * from './assistant-sessions';

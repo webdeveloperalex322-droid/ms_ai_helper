@@ -118,4 +118,23 @@ describe('ResponseValidatorService', () => {
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.code === 'ALLERGY_SAFETY_CLAIM')).toBe(true);
   });
+
+  it('applies the same exclusion rules as the shortlist (spec 013)', async () => {
+    const product = {
+      name: 'Ролл Острый с курицей',
+      cityProduct: { isAvailable: true, isValid: true, price: '299' },
+      ingredients: ['курица', 'оранжевая икра масаго'],
+      allergens: null,
+      tags: [],
+    };
+    const validator = new ResponseValidatorService(makeCatalogService(product));
+
+    const result = await validator.validate(
+      { selected: [{ product_id: 'p1', reason: 'без рыбы' }], reply_text: 'Вот роллы' },
+      makeContext({ slots: { excluded_ingredients: ['рыба'] } }),
+    );
+
+    expect(result.sanitized.selected).toEqual([]);
+    expect(result.errors.some((e) => e.code === 'EXCLUDED_INGREDIENT')).toBe(true);
+  });
 });

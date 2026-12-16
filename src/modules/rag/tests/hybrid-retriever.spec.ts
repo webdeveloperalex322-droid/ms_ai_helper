@@ -162,3 +162,35 @@ describe('HybridRetrieverService — category scoring', () => {
     expect(withIds[0].score).toBeGreaterThan(withoutIds[0].score);
   });
 });
+
+describe('HybridRetrieverService — category completeness', () => {
+  it('adds category products the search missed, after the ones it found', async () => {
+    const { service, catalogService } = makeService();
+    catalogService.findByCity.mockResolvedValue([
+      makeProduct({ id: 'missed' }),
+      makeProduct({ id: 'p1' }),
+    ]);
+
+    const results = await service.retrieve({
+      query: 'goryachie-blyuda',
+      rn: 'rn',
+      br: 'br',
+      target: 'WEB',
+      filters: { categorySlugs: ['goryachie-blyuda'] },
+    });
+
+    expect(results.map((r) => r.product.id)).toEqual(['p1', 'missed']);
+  });
+
+  it('does not add unrelated products when no category was requested', async () => {
+    const { service, catalogService } = makeService();
+    catalogService.findByCity.mockResolvedValue([
+      makeProduct({ id: 'p1' }),
+      makeProduct({ id: 'other' }),
+    ]);
+
+    const results = await service.retrieve({ query: 'ролл', rn: 'rn', br: 'br', target: 'WEB' });
+
+    expect(results.map((r) => r.product.id)).toEqual(['p1']);
+  });
+});

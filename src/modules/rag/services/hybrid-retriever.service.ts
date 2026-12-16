@@ -104,6 +104,18 @@ export class HybridRetrieverService {
       candidates.push({ product, score, ...scores });
     }
 
+    // The search takes the top hits of the whole menu, so a small category can be missing from
+    // them entirely. Its products are known exactly: append the ones the search did not rank.
+    const { categoryIds, categoryNames, categorySlugs } = input.filters ?? {};
+    if (categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
+      for (const product of allProducts) {
+        if (candidateMap.has(product.id)) continue;
+        const scores = { semanticScore: 0, keywordScore: 0 };
+        const score = this.computeScore(scores, product, input.filters ?? {});
+        candidates.push({ product, score, ...scores });
+      }
+    }
+
     // 6. Sort and return shortlist
     return candidates.sort((a, b) => b.score - a.score).slice(0, shortlistSize);
   }

@@ -144,6 +144,7 @@ export class SuggestionEligibilityService {
       const products = await this.catalogService.findByCity(rn, br, target, {
         categoryIds: resolved.matched ? resolved.categoryIds : undefined,
         categoryNames: resolved.matched ? resolved.categoryNames : undefined,
+        categorySlugs: resolved.matched ? resolved.categorySlugs : undefined,
         preferredIngredients: slots.preferred_ingredients,
         excludedIngredients: slots.excluded_ingredients,
         budgetMax: slots.budget_max ?? undefined,

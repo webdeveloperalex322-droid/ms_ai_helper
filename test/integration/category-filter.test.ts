@@ -157,7 +157,8 @@ describe('category filtering over a real-shaped catalog', () => {
 
     const shortlist = await builder.build(intent({ category: 'roll' }), RN, BR, TARGET);
 
-    expect(shortlist.map((c) => c.product_id)).toEqual(['p-roll-1']);
+    // p-roll-2 was missed by the search but belongs to the category (spec 013, FR-011).
+    expect(shortlist.map((c) => c.product_id)).toEqual(['p-roll-1', 'p-roll-2']);
   });
 
   it('gathers every subcategory of the requested category via the category name', async () => {

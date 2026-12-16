@@ -20,6 +20,8 @@ export interface ResolvedCategory {
    * directory keeps the top-level id, so the name is the only reliable link.
    */
   categoryNames: string[];
+  /** Values to match against the product-category links stored by the import. */
+  categorySlugs: string[];
   /** Display names of the matched categories, for user-facing texts. */
   labels: string[];
   matched: boolean;
@@ -44,6 +46,7 @@ const MIN_SUBSTRING_LENGTH = 3;
 const EMPTY_RESULT: ResolvedCategory = {
   categoryIds: [],
   categoryNames: [],
+  categorySlugs: [],
   labels: [],
   matched: false,
 };
@@ -103,8 +106,10 @@ export class CategoryResolverService {
 
     const categoryIds: string[] = [];
     const categoryNames: string[] = [];
+    const categorySlugs: string[] = [];
     const labels: string[] = [];
     for (const row of chosen) {
+      if (row.slug && !categorySlugs.includes(row.slug)) categorySlugs.push(row.slug);
       if (labels.includes(row.name)) continue;
       for (const form of [row.categoryId, row.slug]) {
         if (form && !categoryIds.includes(form)) categoryIds.push(form);
@@ -113,7 +118,7 @@ export class CategoryResolverService {
       labels.push(row.name);
     }
 
-    return { categoryIds, categoryNames, labels, matched: true };
+    return { categoryIds, categoryNames, categorySlugs, labels, matched: true };
   }
 
   async listOptions(rn: string, target: string): Promise<CategoryOption[]> {
@@ -185,7 +190,13 @@ export class CategoryResolverService {
         })
         .from(categories)
         .where(
-          and(eq(categories.rn, rn), eq(categories.target, target), eq(categories.isActive, true)),
+          and(
+            eq(categories.rn, rn),
+            eq(categories.target, target),
+            eq(categories.isActive, true),
+            // "Главная" is an aggregate page: the import never fetches products for it.
+            eq(categories.isDefault, false),
+          ),
         )) as CategoryRow[];
 
       this.cache.set(key, { rows, expiresAt: Date.now() + CACHE_TTL_MS });
