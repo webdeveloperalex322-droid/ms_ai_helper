@@ -25,7 +25,11 @@ export interface ChatCompletionOptions {
   max_tokens?: number;
   temperature?: number;
   response_format?: { type: 'json_object' | 'text' };
+  /** Start with the fallback gateway, if there is one: the primary is already being waited for. */
+  useFallback?: boolean;
 }
+
+export type EmbeddingOptions = Pick<ChatCompletionOptions, 'useFallback'>;
 
 export interface ChatCompletionUsage {
   prompt_tokens: number;
@@ -75,6 +79,10 @@ export class LlmClientError extends Error {
 export interface LlmClient {
   chatCompletion(options: ChatCompletionOptions): Promise<ChatCompletionResult>;
   chatCompletionStream(options: ChatCompletionOptions): AsyncIterable<string>;
-  createEmbeddings(input: string | string[], model?: string): Promise<EmbeddingResult>;
+  createEmbeddings(
+    input: string | string[],
+    model?: string,
+    options?: EmbeddingOptions,
+  ): Promise<EmbeddingResult>;
   getBalance(): Promise<BalanceResult>;
 }

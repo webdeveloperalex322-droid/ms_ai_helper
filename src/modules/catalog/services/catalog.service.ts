@@ -11,12 +11,13 @@ import {
 import { eq, and, lte, inArray, or, sql, SQL } from 'drizzle-orm';
 import {
   buildCompositionIndex,
+  componentsOf,
   hasCompositeEntry,
   violatesDiet,
   violatesExclusions,
   type Diet,
 } from '../ingredient-exclusions';
-import { isSpicy } from '../spiciness';
+import { isSpicy, mayBeSpicy } from '../spiciness';
 
 export type { Diet };
 export type CatalogSort = 'price' | 'calories';
@@ -183,7 +184,7 @@ export class CatalogService {
 
     const hasCategory =
       filters.categoryIds?.length || filters.categoryNames?.length || filters.categorySlugs?.length;
-    if ((filters.diet || filters.sort || filters.spicy) && !hasCategory) {
+    if ((filters.diet || filters.sort || filters.spicy != null) && !hasCategory) {
       results = results.filter((p) => p.categoryName?.toLowerCase() !== EXTRAS_CATEGORY);
     }
 
@@ -200,11 +201,9 @@ export class CatalogService {
     if (filters.spicy === true) results = results.filter(isSpicy);
 
     if (filters.spicy === false) {
+      const index = results.some(hasCompositeEntry) ? await this.loadCompositions(rn) : undefined;
       results = results.filter(
-        (p) =>
-          !(p.tags as string[] | null)
-            ?.map((t) => t.toLowerCase())
-            .some((t) => ['острый', 'острое', 'spicy', 'spice', 'острый вкус'].includes(t)),
+        (p) => !mayBeSpicy(p) && !(index && componentsOf(p, index).some(mayBeSpicy)),
       );
     }
 

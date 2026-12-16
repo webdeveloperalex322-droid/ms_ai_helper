@@ -18,6 +18,8 @@ const VEGETARIAN =
   /вегетариан|не\s+(ем|ест|едим|едят)\s+(ни\s+)?(мяс\p{L}*[\s,]+(и|или|ни)\s+рыб|рыб\p{L}*[\s,]+(и|или|ни)\s+мяс)/u;
 const KIDS = /реб[её]н|детск|детям|детей|дети|малыш|сыну|дочк|дочери/;
 
+const NOT_SPICY =
+  /(^|[^а-я])(без\s+остр|неостр|(не|ничего)\s+(очень\s+|слишком\s+|сильно\s+)?остр|не\s+(ем|ест|едим|едят|люблю|любит|любим)\s+остр)/;
 const CHEAPEST = /сам\p{L}+\s+(дешев|недорог|бюджетн)|дешевле\s+всего|минимальн\p{L}*\s+цен/u;
 const LOW_CALORIE =
   /низкокалор|малокалор|диетическ|на\s+диете|худею|(мало|меньше|минимум|наименьш\p{L}*)\s+калори/u;
@@ -49,6 +51,13 @@ export function applyGuestRequest(slots: Slots, message: string): Slots {
 
   if (CHEAPEST.test(text)) result.sort = 'price';
   else if (LOW_CALORIE.test(text)) result.sort = 'calories';
+
+  if (NOT_SPICY.test(text)) {
+    result.spicy = false;
+    // "острое" is not an ingredient: as an exclusion it would match nothing.
+    const isHeat = (term: string) => /^остр/.test(normalise(term));
+    result.excluded_ingredients = slots.excluded_ingredients?.filter((term) => !isHeat(term));
+  }
 
   const isOpenRequest = !slots.category && !slots.product_mentions?.length && !slots.allergy_risk;
   if (KIDS.test(text) && isOpenRequest && !result.diet) result.category = 'kids';

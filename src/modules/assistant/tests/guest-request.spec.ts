@@ -128,3 +128,18 @@ describe('withDietNotice', () => {
     expect(withDietNotice(answer, {}, plain)).toBe(answer);
   });
 });
+
+describe('a request without heat', () => {
+  it.each(['Роллы без острого', 'что-нибудь не острое', 'неострый ролл', 'я не ем острое'])(
+    '%s turns the spicy filter off',
+    (message) => {
+      const slots = applyGuestRequest({ excluded_ingredients: ['острое', 'лук'] }, message);
+      expect(slots.spicy).toBe(false);
+      expect(slots.excluded_ingredients).toEqual(['лук']);
+    },
+  );
+
+  it.each(['Острый ролл без креветки', 'самое острое'])('%s does not', (message) => {
+    expect(applyGuestRequest({}, message).spicy).toBeUndefined();
+  });
+});
