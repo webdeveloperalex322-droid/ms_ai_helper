@@ -50,6 +50,7 @@ export class ShortlistBuilderService {
       categorySlugs: resolved?.matched ? resolved.categorySlugs : undefined,
       preferredIngredients: slots.preferred_ingredients ?? undefined,
       excludedIngredients: slots.excluded_ingredients ?? undefined,
+      allergy: slots.allergy_risk === true,
       spicy: slots.spicy ?? undefined,
       caloriesMax: slots.calories_max ?? undefined,
       tags: undefined,

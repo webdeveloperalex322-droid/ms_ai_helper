@@ -86,3 +86,14 @@ it('IntentSlotParserService recovers an exclusion the model lost', async () => {
 
   expect(result.slots.excluded_ingredients).toEqual(['креветка']);
 });
+
+it('IntentSlotParserService flags an allergy the model did not', async () => {
+  const service = new IntentSlotParserService(
+    { parseIntent: vi.fn().mockResolvedValue({ intent: 'product_filter', slots: {} }) } as any,
+    { listOptions: vi.fn().mockResolvedValue([]) } as any,
+  );
+
+  const result = await service.parse('аллергия на рыбу', { rn: 'rn', target: 'WEB' });
+
+  expect(result.slots).toEqual({ excluded_ingredients: ['рыба'], allergy_risk: true });
+});

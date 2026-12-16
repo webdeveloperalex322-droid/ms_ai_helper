@@ -119,3 +119,28 @@ describe('isRecognisedExclusion', () => {
     expect(isRecognisedExclusion('')).toBe(false);
   });
 });
+
+describe('violatesExclusions — allergy', () => {
+  const allergy = { allergy: true };
+
+  it.each(['цезарь соус', 'монако соус', 'Спайси соус', 'лава соус', 'оливье соус'])(
+    '%s is rejected for a fish allergy but not for a plain exclusion',
+    (sauce) => {
+      const roll = product('Ролл', ['курица', sauce, 'рис']);
+      expect(violatesExclusions(roll, ['рыба'], undefined, allergy)).toBe(true);
+      expect(violatesExclusions(roll, ['рыба'])).toBe(false);
+    },
+  );
+
+  it('checks the sauces of the rolls inside a set', () => {
+    const index = buildCompositionIndex([product('Ролл Куритос', ['курица', 'цезарь соус'])]);
+    const set = product('Комбо', ['Ролл Куритос (8 шт)']);
+    expect(violatesExclusions(set, ['креветка'], index, allergy)).toBe(true);
+    expect(violatesExclusions(set, ['креветка'], index)).toBe(false);
+  });
+
+  it('keeps dishes without such sauces', () => {
+    const roll = product('Мини ролл с огурцом', ['огурец', 'кунжут', 'рис', 'нори']);
+    expect(violatesExclusions(roll, ['рыба', 'морепродукты'], undefined, allergy)).toBe(false);
+  });
+});
