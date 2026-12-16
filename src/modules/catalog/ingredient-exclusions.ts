@@ -65,15 +65,15 @@ const SEAFOOD = [
 ];
 
 /** `trigger` is tested against the start of every word of the requested exclusion. */
-const CONCEPTS: { trigger: RegExp; stems: string[] }[] = [
-  { trigger: /^рыб/, stems: FISH },
-  { trigger: /^(морепродукт|морск|ракообразн|моллюск)/, stems: SEAFOOD },
-  { trigger: /^(лосос|семг|сяке)/, stems: SALMON },
-  { trigger: /^(угор|угр|унаги)/, stems: EEL },
-  { trigger: /^(тунец|тунц)/, stems: TUNA },
-  { trigger: /^(икр|масаг|тобик)/, stems: CAVIAR },
-  { trigger: /^(креветк|креветок|эби)/, stems: SHRIMP },
-  { trigger: /^(краб|сурими)/, stems: CRAB },
+const CONCEPTS: { label: string; trigger: RegExp; stems: string[] }[] = [
+  { label: 'рыба', trigger: /^рыб/, stems: FISH },
+  { label: 'морепродукты', trigger: /^(морепродукт|морск|ракообразн|моллюск)/, stems: SEAFOOD },
+  { label: 'лосось', trigger: /^(лосос|семг|сяке)/, stems: SALMON },
+  { label: 'угорь', trigger: /^(угор|угр|унаги)/, stems: EEL },
+  { label: 'тунец', trigger: /^(тунец|тунц)/, stems: TUNA },
+  { label: 'икра', trigger: /^(икр|масаг|тобик)/, stems: CAVIAR },
+  { label: 'креветка', trigger: /^(креветк|креветок|эби)/, stems: SHRIMP },
+  { label: 'краб', trigger: /^(краб|сурими)/, stems: CRAB },
 ];
 
 const COUNTED_PIECE = /\d+\s*ш[тьc]/;
@@ -101,16 +101,19 @@ function words(value: string): string[] {
     .filter(Boolean);
 }
 
-function stemsFor(term: string): string[] {
+function conceptsFor(term: string) {
   const termWords = words(term);
-  return CONCEPTS.filter(({ trigger }) => termWords.some((w) => trigger.test(w))).flatMap(
-    (concept) => concept.stems,
-  );
+  return CONCEPTS.filter(({ trigger }) => termWords.some((w) => trigger.test(w)));
+}
+
+/** Names of the dictionary concepts mentioned in the text, e.g. "креветок" -> "креветка". */
+export function exclusionConcepts(text: string): string[] {
+  return conceptsFor(text).map(({ label }) => label);
 }
 
 /** Whether the dictionary knows how the menu spells this exclusion. */
 export function isRecognisedExclusion(term: string): boolean {
-  return stemsFor(term).length > 0;
+  return conceptsFor(term).length > 0;
 }
 
 /** Canonical dish name: no piece counts, weights, punctuation or the word "ролл". */
@@ -195,7 +198,7 @@ export function violatesExclusions(
     const term = lower(raw);
     if (!term) return false;
 
-    const stems = stemsFor(term);
+    const stems = conceptsFor(term).flatMap((concept) => concept.stems);
     const isConcept = stems.length > 0;
     // Terms outside the dictionary keep the substring rule of ADR-016.
     const matches = isConcept
