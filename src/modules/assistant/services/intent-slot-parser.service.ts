@@ -4,6 +4,7 @@ import {
   CategoryResolverService,
   LEGACY_CATEGORY_SLUGS,
 } from '../../catalog/services/category-resolver.service';
+import { applyGuestRequest, isComplaint } from './guest-request';
 import { extractExclusions, mentionsAllergy, mergeExclusions } from './message-exclusions';
 
 const MAX_KNOWN_CATEGORIES = 40;
@@ -29,6 +30,10 @@ export class IntentSlotParserService {
     message: string,
     context: { rn: string; target: string; screenContext?: string },
   ): Promise<IntentResult> {
+    if (isComplaint(message)) {
+      return this.parseFromPayload({ intent: 'complaint', slots: {} });
+    }
+
     const result = await this.llmProvider.parseIntent({
       message,
       screenContext: context.screenContext,
@@ -39,9 +44,14 @@ export class IntentSlotParserService {
 
     const slots = mergeExclusions(result.slots, extractExclusions(message));
     // The model does not always flag an allergy, and the stricter filter depends on it.
+    const withAllergy = mentionsAllergy(message) ? { ...slots, allergy_risk: true } : slots;
+    const requested = applyGuestRequest(withAllergy, message);
+    // "Я беременна, что мне можно?" is about the menu, even if the model saw no dish in it.
+    const isAboutMenu = result.intent === 'unsupported' && (requested.diet || requested.sort);
     return {
       ...result,
-      slots: mentionsAllergy(message) ? { ...slots, allergy_risk: true } : slots,
+      intent: isAboutMenu ? 'product_recommendation' : result.intent,
+      slots: requested,
     };
   }
 
@@ -59,8 +69,11 @@ export class IntentSlotParserService {
   private async knownCategories(rn: string, target: string): Promise<string[]> {
     try {
       const options = await this.categoryResolver.listOptions(rn, target);
-      const slugs = options.map((o) => o.slug).filter(Boolean);
-      if (slugs.length) return slugs.slice(0, MAX_KNOWN_CATEGORIES);
+      // With the name next to it the model returns the slug instead of inventing a category.
+      const known = options
+        .filter((o) => o.slug)
+        .map((o) => (o.name && o.name !== o.slug ? `${o.slug} (${o.name})` : o.slug));
+      if (known.length) return known.slice(0, MAX_KNOWN_CATEGORIES);
     } catch {
       // Falls through to the legacy list — the assistant must keep answering.
     }

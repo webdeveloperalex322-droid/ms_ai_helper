@@ -40,6 +40,13 @@ const ALLERGY_SAFETY_PATTERNS = [
 const SAFETY_CLAIM =
   /безопасн|безвредн|гипоаллерген|аллергик|(не содерж|без|нет)\p{L}*\s+аллерген|не вызов\p{L}*\s+аллерг/iu;
 
+/**
+ * Inner workings leaking into the reply, or a total the model added up itself: it gets sums wrong
+ * (1495 instead of 1425 in the check of 2026-12-16).
+ */
+const UNWANTED_SENTENCE =
+  /кандидат|переданн\p{L}*\s+(данн|списк)|предоставленн\p{L}*\s+(данн|информац|списк)|общ\p{L}*\s+(сумм|стоимост)|итого|в\s+сумме|вместе\s+(—\s*)?\d/iu;
+
 const NEUTRAL_REASON = 'подходит под запрос';
 const NEUTRAL_REPLY = 'Вот что нашлось по вашему запросу.';
 
@@ -199,12 +206,13 @@ export class ResponseValidatorService {
   }
 
   private sanitizeText(text: string, _context: ValidationContext): string {
-    if (!SAFETY_CLAIM.test(text)) return text;
+    const isUnwanted = (value: string) => SAFETY_CLAIM.test(value) || UNWANTED_SENTENCE.test(value);
+    if (!isUnwanted(text)) return text;
 
     // Drop the whole sentence: cutting the word out would leave the promise implied.
     const kept = text
       .split(/(?<=[.!?…])\s+/)
-      .filter((sentence) => !SAFETY_CLAIM.test(sentence))
+      .filter((sentence) => !isUnwanted(sentence))
       .join(' ')
       .trim();
     return kept || NEUTRAL_REPLY;

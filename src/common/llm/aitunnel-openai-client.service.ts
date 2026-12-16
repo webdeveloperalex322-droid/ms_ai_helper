@@ -13,6 +13,8 @@ import {
   LlmClientError,
 } from './llm-client.interface';
 
+type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
+
 @Injectable()
 export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
   private readonly logger = new Logger(AitunnelOpenAIClientService.name);
@@ -21,6 +23,7 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
   private baseUrl = 'https://api.aitunnel.ru/v1/';
   private defaultModel = 'gpt-4o-mini';
   private defaultMaxTokens = 1500;
+  private reasoningEffort?: ReasoningEffort;
   private embeddingModel = 'text-embedding-3-small';
 
   constructor(private readonly config: ConfigService) {}
@@ -30,6 +33,7 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
     this.baseUrl = this.config.get<string>('OPENAI_BASE_URL') ?? 'https://api.aitunnel.ru/v1/';
     this.defaultModel = this.config.get<string>('LLM_MODEL') ?? 'gpt-4o-mini';
     this.defaultMaxTokens = this.config.get<number>('LLM_MAX_TOKENS') ?? 1500;
+    this.reasoningEffort = this.config.get<ReasoningEffort>('LLM_REASONING_EFFORT');
     this.embeddingModel = this.config.get<string>('EMBEDDING_MODEL') ?? 'text-embedding-3-small';
 
     this.client = new OpenAI({
@@ -48,6 +52,7 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
         max_tokens: options.max_tokens ?? this.defaultMaxTokens,
         temperature: options.temperature,
         response_format: options.response_format,
+        ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort as any } : {}),
       });
 
       const content = response.choices[0]?.message?.content;

@@ -3,6 +3,7 @@ import {
   buildCompositionIndex,
   hasCompositeEntry,
   isRecognisedExclusion,
+  violatesDiet,
   violatesExclusions,
 } from '../ingredient-exclusions';
 
@@ -142,5 +143,34 @@ describe('violatesExclusions — allergy', () => {
   it('keeps dishes without such sauces', () => {
     const roll = product('Мини ролл с огурцом', ['огурец', 'кунжут', 'рис', 'нори']);
     expect(violatesExclusions(roll, ['рыба', 'морепродукты'], undefined, allergy)).toBe(false);
+  });
+});
+
+describe('violatesDiet', () => {
+  const masago = product('Ролл Монако', ['огурец', 'икра масаго', 'рис']);
+  const chicken = product('Ролл Чикен барбекю', ['курица', 'крем чиз', 'рис', 'нори']);
+  const cucumber = product('Мини ролл с огурцом', ['огурец', 'кунжут', 'рис', 'нори']);
+  const cheese = product('Гункан Сырный', ['крем чиз', 'рис', 'нори']);
+
+  it.each([
+    ['pregnancy', masago, true],
+    ['pregnancy', product('Ролл', ['копченая кета', 'рис']), true],
+    ['pregnancy', chicken, false],
+    ['vegetarian', chicken, true],
+    ['vegetarian', masago, true],
+    ['vegetarian', cheese, false],
+    ['vegetarian', cucumber, false],
+    ['vegan', cheese, true],
+    ['vegan', cucumber, false],
+  ] as const)('%s: %o -> %s', (diet, item, expected) => {
+    expect(violatesDiet(item, diet)).toBe(expected);
+  });
+
+  it('rejects an unknown composition and a set with an unsuitable roll', () => {
+    expect(violatesDiet(product('Ролл', []), 'vegetarian')).toBe(true);
+    const index = buildCompositionIndex([chicken]);
+    const set = product('Сет', ['Ролл Чикен барбекю (8 шт)']);
+    expect(violatesDiet(set, 'vegetarian', index)).toBe(true);
+    expect(violatesDiet(set, 'pregnancy', index)).toBe(false);
   });
 });

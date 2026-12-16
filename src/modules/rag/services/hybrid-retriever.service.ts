@@ -36,6 +36,22 @@ export class HybridRetrieverService {
   async retrieve(input: RetrievalQuery): Promise<RetrievalCandidate[]> {
     const shortlistSize = input.shortlistSize ?? 30;
 
+    // "The cheapest" is a property of the whole menu: similarity search has no say in it.
+    if (input.filters?.sort) {
+      const sorted = await this.catalogService.findByCity(
+        input.rn,
+        input.br,
+        input.target,
+        input.filters,
+      );
+      return sorted.slice(0, shortlistSize).map((product) => ({
+        product,
+        score: 0.5,
+        semanticScore: 0,
+        keywordScore: 0,
+      }));
+    }
+
     // 1. Embed query
     const queryVector = await this.embeddingService.embedQuery(input.query);
 
@@ -106,8 +122,9 @@ export class HybridRetrieverService {
 
     // The search takes the top hits of the whole menu, so a small category can be missing from
     // them entirely. Its products are known exactly: append the ones the search did not rank.
-    const { categoryIds, categoryNames, categorySlugs } = input.filters ?? {};
-    if (categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
+    // The same goes for the few dishes that fit a diet.
+    const { categoryIds, categoryNames, categorySlugs, diet } = input.filters ?? {};
+    if (diet || categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
       for (const product of allProducts) {
         if (candidateMap.has(product.id)) continue;
         const scores = { semanticScore: 0, keywordScore: 0 };

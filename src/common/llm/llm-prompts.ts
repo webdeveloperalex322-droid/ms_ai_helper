@@ -14,6 +14,7 @@ const INTENT_VALUES = [
   'nutrition_question',
   'allergen_question',
   'info_question',
+  'complaint',
   'unsupported',
 ] as const;
 
@@ -24,7 +25,7 @@ export function buildIntentParseMessages(input: IntentParseInput) {
 Допустимые intent: ${INTENT_VALUES.join(', ')}.
 
 Поля slots (все опциональны):
-- city_id, target, category, budget_max, preferred_ingredients, excluded_ingredients,
+- category, budget_max, preferred_ingredients, excluded_ingredients,
   taste, spicy (true/false/null), people_count, product_mentions, scenario,
   excluded_product_names, allergy_risk (boolean).
 
@@ -36,12 +37,17 @@ export function buildIntentParseMessages(input: IntentParseInput) {
      Примеры: «как можно оплатить заказ», «сколько стоит доставка», «какие акции сейчас»,
      «где ваши рестораны», «до скольки работаете», «что вы делаете с моими персональными данными»
      → info_question, slots пустые.
-   - unsupported — статус или история конкретного заказа, личный кабинет, жалобы, темы вне доставки еды.
+   - complaint — статус конкретного заказа, опоздание, жалоба на еду, курьера или обслуживание,
+     возврат денег.
+   - unsupported — история заказов, личный кабинет, темы вне доставки еды.
+   - Вопрос «есть ли у вас …» о любой еде или напитке — товарный intent, а не unsupported.
    - Если в вопросе названо блюдо или категория меню — это товарный intent, даже если рядом есть слова
      про доставку или цену.
 2. Списки «Категории» и «Ингредиенты» в контексте — это справочник того, что бывает в меню,
    а НЕ предпочтения пользователя. Заполняй preferred_ingredients, excluded_ingredients, category
    только тем, что пользователь сам назвал в сообщении. Если он ничего не назвал — оставь slots пустыми.
+   category — только код из справочника (то, что до скобок), подходящий по названию в скобках:
+   «суп» → код категории с супами, «сет» → код категории с сетами.
 3. budget_max — число в рублях, если пользователь указал бюджет («до 1500»).
 4. excluded_ingredients — ингредиенты после «без».
 5. need_clarification=true только если без уточнения нельзя подобрать товары.
@@ -80,12 +86,32 @@ export function buildIntentParseMessages(input: IntentParseInput) {
 
 export function buildRerankMessages(input: RerankerInput) {
   const maxCards = input.max_cards ?? 5;
-  const candidatesJson = input.candidates.map((c) => formatCandidate(c));
+  // Given calories, the model quotes them in every answer, so they are sent only when asked for.
+  const withCalories =
+    input.constraints.sort === 'calories' ||
+    input.constraints.calories_max ||
+    /калор|ккал|кбжу/i.test(input.user_request);
+  const candidatesJson = input.candidates.map((c) =>
+    formatCandidate(withCalories ? c : { ...c, calories: undefined }),
+  );
 
   const system = `Ты помощник по подбору товаров из меню доставки суши.
 Выбирай ТОЛЬКО product_id из переданного списка кандидатов.
 Не придумывай товары, цены и состав.
 Не давай медицинских гарантий по аллергиям. Никогда не называй блюда безопасными.
+
+Как писать reply_text:
+- Сначала прямо ответь на вопрос гостя, потом предложи блюда. Если спросили о калорийности,
+  составе или разнице между блюдами — назови их.
+- calories — калорийность в ккал на 100 г. Если гость спросил о ней, а её нет, скажи, что она не
+  указана в меню.
+- Если подходят не все запрошенные блюда (например, запечённый ролл с угрём только один),
+  скажи об этом и не выдавай остальные за подходящие.
+- sort в ограничениях значит, что блюда уже упорядочены: price — от самых дешёвых, calories —
+  от самых лёгких. Назови первое и выбери несколько первых по порядку.
+- Не считай общую сумму заказа.
+- Гость не знает, как ты устроен: не упоминай кандидатов, список, переданные данные и ограничения.
+  Вместо этого говори «в меню».
 Верни ТОЛЬКО валидный JSON без markdown.`;
 
   const userContent = [
@@ -124,7 +150,13 @@ export function buildKnowledgeAnswerMessages(input: KnowledgeAnswerInput) {
 - Если во фрагментах нет ответа на вопрос — поставь not_found: true и коротко скажи, что на сайте
   такой информации нет, и предложи уточнить у поддержки ресторана.
 - Не давай медицинских гарантий (по аллергиям и т. п.).
-- Отвечай кратко (до 600 символов), по-русски, дружелюбно, без markdown внутри текста.
+- Если спрашивают, где рестораны или до скольки они работают, перечисли адреса и часы работы из
+  фрагмента о ресторанах города. Если часы разные, назови их у каждого адреса.
+- Говоря об акции, назови её промокод и срок, если они есть во фрагментах.
+- Гость не видит фрагменты: не упоминай фрагменты, материалы и предоставленную информацию,
+  говори «на сайте».
+- Отвечай кратко (до 600 символов, список ресторанов — до 1100), по-русски, дружелюбно, без
+  markdown внутри текста.
 - В used_passage_ids перечисли id фрагментов, на которые опирался ответ.
 - quick_replies — до 3 коротких следующих вопросов по теме.
 - Верни ТОЛЬКО валидный JSON без markdown.`;
@@ -166,6 +198,7 @@ function formatCandidate(candidate: ProductCandidate): string {
   if (candidate.ingredients?.length) parts.push(`ingredients=${candidate.ingredients.join(', ')}`);
   if (candidate.allergens?.length) parts.push(`allergens=${candidate.allergens.join(', ')}`);
   if (candidate.tags?.length) parts.push(`tags=${candidate.tags.join(', ')}`);
+  if (candidate.calories) parts.push(`calories=${candidate.calories}`);
   if (candidate.category_id) parts.push(`category=${candidate.category_id}`);
   return `- ${parts.join('; ')}`;
 }

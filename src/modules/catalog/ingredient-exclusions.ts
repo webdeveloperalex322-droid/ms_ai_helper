@@ -70,6 +70,58 @@ const SEAFOOD = [
  */
 const UNDISCLOSED_SAUCES = ['цезар', 'монако', 'спайси', 'лава', 'оливье'];
 
+export type Diet = 'vegetarian' | 'vegan' | 'pregnancy';
+
+const MEAT = [
+  'мяс',
+  'курин',
+  'куриц',
+  'курочк',
+  'цыпл',
+  'чикен',
+  'наггетс',
+  'бекон',
+  'говя',
+  'свин',
+  'телят',
+  'баран',
+  'ветчин',
+  'колбас',
+  'пепперони',
+  'салями',
+  'индейк',
+  'утк',
+  'утин',
+];
+const ANIMAL_PRODUCTS = [
+  'сыр',
+  'чиз',
+  'пармезан',
+  'моцарел',
+  'сливк',
+  'сливоч',
+  'молок',
+  'молоч',
+  'яйц',
+  'яич',
+  'тамаго',
+  'омлет',
+  'майонез',
+  'мед',
+  'кляр',
+  'панировоч',
+];
+/** "Фирменный десерт" stands in the menu instead of a composition. */
+const UNDISCLOSED_DISH = ['фирменн'];
+
+const NO_FISH = [...FISH, ...SEAFOOD, ...UNDISCLOSED_SAUCES];
+const DIETS: Record<Diet, string[]> = {
+  // No way to tell raw fish from cooked by the composition, so all of it goes.
+  pregnancy: [...NO_FISH, ...UNDISCLOSED_DISH],
+  vegetarian: [...NO_FISH, ...MEAT, ...UNDISCLOSED_DISH],
+  vegan: [...NO_FISH, ...MEAT, ...ANIMAL_PRODUCTS, ...UNDISCLOSED_DISH],
+};
+
 /** `trigger` is tested against the start of every word of the requested exclusion. */
 const CONCEPTS: { label: string; trigger: RegExp; stems: string[] }[] = [
   { label: 'рыба', trigger: /^рыб/, stems: FISH },
@@ -224,5 +276,21 @@ export function violatesExclusions(
       if (!found.length) return isConcept;
       return found.some((component) => isViolation(checkOwnText(component, matches)));
     });
+  });
+}
+
+/** Whether the product, or any dish of a set, does not fit the diet. Unknown counts as "no". */
+export function violatesDiet(
+  product: ProductComposition,
+  diet: Diet,
+  index?: CompositionIndex,
+): boolean {
+  const matches = (text: string) => startsAnyWord(text, DIETS[diet]);
+  const fits = (item: ProductComposition) => checkOwnText(item, matches) === 'clean';
+  if (!fits(product)) return true;
+
+  return (index ? componentKeys(product) : []).some((key) => {
+    const found = findComponent(key, index!);
+    return !found.length || !found.every(fits);
   });
 }

@@ -38,6 +38,8 @@ export const SEMANTIC_WEIGHT = 0.7;
 export const KEYWORD_WEIGHT = 0.3;
 export const DEFAULT_TOP_K = 10;
 export const MAX_PASSAGES_PER_PAGE = 6;
+/** The site spells it "our-restourants". */
+const RESTAURANTS_PAGE = '%/our-rest%';
 const CANDIDATE_LIMIT = 20;
 /** ts_rank normalization: divide by 1 + log(document length) so long chunks do not win by bulk. */
 const TS_RANK_NORMALIZATION = 1;
@@ -104,6 +106,21 @@ export class SiteKnowledgeSearchService {
       if (picked.length >= topK) break;
     }
     return picked;
+  }
+
+  /** Every fragment of the page that lists the city's restaurants with addresses and hours. */
+  async restaurantPassages(rn: string, br: string): Promise<KnowledgePassage[]> {
+    const results = await this.db.execute(sql`
+      SELECT c.id AS chunk_id, c.page_id, p.url, p.title, c.heading, c.text, 1 AS score
+      FROM site_page_chunks c
+      JOIN site_pages p ON p.id = c.page_id AND p.is_active = true
+      WHERE c.rn = ${rn}::uuid
+        AND c.br = ${br}::uuid
+        AND p.url LIKE ${RESTAURANTS_PAGE}
+      ORDER BY c.chunk_index
+      LIMIT ${MAX_PASSAGES_PER_PAGE}
+    `);
+    return toHits(results).map((hit) => ({ ...hit, semanticScore: 1, keywordScore: 0 }));
   }
 
   /**

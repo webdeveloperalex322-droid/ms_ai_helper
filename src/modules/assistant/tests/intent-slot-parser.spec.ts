@@ -40,7 +40,10 @@ describe('IntentSlotParserService — known categories', () => {
     await service.parse('какие у вас есть роллы', { rn: RN, target: TARGET });
 
     expect(categoryResolver.listOptions).toHaveBeenCalledWith(RN, TARGET);
-    expect(llmProvider.parseIntent.mock.calls[0][0].knownCategories).toEqual(['rolly', 'sety']);
+    expect(llmProvider.parseIntent.mock.calls[0][0].knownCategories).toEqual([
+      'rolly (Роллы)',
+      'sety (Сеты)',
+    ]);
   });
 
   it('falls back to the legacy slugs when the catalog has no categories', async () => {

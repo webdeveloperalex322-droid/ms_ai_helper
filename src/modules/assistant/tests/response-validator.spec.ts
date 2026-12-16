@@ -186,3 +186,15 @@ describe('ResponseValidatorService', () => {
     expect(result.sanitized.quick_replies).toEqual(['Показать сеты']);
   });
 });
+
+describe('ResponseValidatorService — wording', () => {
+  it.each([
+    ['Берите роллы. Общая сумма — 1495 ₽.', 'Берите роллы.'],
+    ['В списке кандидатов напитков нет. Есть десерты.', 'Есть десерты.'],
+    ['Самое дешёвое — гункан за 89 ₽.', 'Самое дешёвое — гункан за 89 ₽.'],
+  ])('%s', async (reply_text, expected) => {
+    const validator = new ResponseValidatorService(makeCatalogService());
+    const result = await validator.validate({ selected: [], reply_text }, makeContext());
+    expect(result.sanitized.reply_text).toBe(expected);
+  });
+});

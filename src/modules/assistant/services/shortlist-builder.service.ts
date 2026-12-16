@@ -51,6 +51,8 @@ export class ShortlistBuilderService {
       preferredIngredients: slots.preferred_ingredients ?? undefined,
       excludedIngredients: slots.excluded_ingredients ?? undefined,
       allergy: slots.allergy_risk === true,
+      diet: slots.diet,
+      sort: slots.sort,
       spicy: slots.spicy ?? undefined,
       caloriesMax: slots.calories_max ?? undefined,
       tags: undefined,
@@ -59,14 +61,28 @@ export class ShortlistBuilderService {
 
     const query = retrievalQuery ?? this.buildQuery(intentResult);
 
-    const candidates = await this.hybridRetriever.retrieve({
-      query,
-      rn,
-      br,
-      target,
-      filters,
-      shortlistSize: 30,
-    });
+    const request = { rn, br, target, shortlistSize: 30 };
+    let candidates = await this.hybridRetriever.retrieve({ ...request, query, filters });
+
+    // The directory is shared by all cities, so a category may have no products here ("Пицца" in
+    // Tyumen) while a similar dish sits in another one. A request with other limits stays empty.
+    const isOnlyCategory =
+      !slots.excluded_ingredients?.length &&
+      !slots.budget_max &&
+      !slots.diet &&
+      !slots.allergy_risk;
+    if (!candidates.length && !retrievalQuery && resolved?.matched && isOnlyCategory) {
+      candidates = await this.hybridRetriever.retrieve({
+        ...request,
+        query: [...resolved.labels, query].join(' '),
+        filters: {
+          ...filters,
+          categoryIds: undefined,
+          categoryNames: undefined,
+          categorySlugs: undefined,
+        },
+      });
+    }
 
     // "Looks like X" presets must not return X itself. Telling the model to
     // skip it is not enough — the exemplar is the closest match by every score
@@ -93,6 +109,7 @@ export class ShortlistBuilderService {
         allergens: (c.product.allergens as string[]) ?? [],
         tags: (c.product.tags as string[]) ?? [],
         category_id: c.product.categoryId ?? undefined,
+        calories: parseFloat(String(c.product.calories)) || undefined,
       })),
       categoryLabel: resolved?.labels[0],
     };
