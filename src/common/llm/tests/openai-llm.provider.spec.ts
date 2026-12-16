@@ -44,6 +44,36 @@ describe('OpenAILLMProvider', () => {
     expect(result.slots.category).toBe('roll');
   });
 
+  it('rerankAndAnswer maps the numbers shown to the model back to product ids', async () => {
+    vi.mocked(llmClient.chatCompletion).mockResolvedValue({
+      content: JSON.stringify({
+        reply_text: 'Готово',
+        selected: [{ n: 2, reason: 'б' }, { n: '1', reason: 'а' }, { n: 2 }, { n: 0 }, { n: 9 }],
+      }),
+      model: 'm',
+    });
+    const candidate = (product_id: string, name: string) => ({
+      product_id,
+      name,
+      price: 100,
+      currency: 'RUB',
+    });
+
+    const result = await provider.rerankAndAnswer({
+      user_request: 'роллы',
+      constraints: {},
+      candidates: [candidate('uuid-a', 'Ролл А'), candidate('uuid-b', 'Ролл Б')],
+    });
+
+    expect(result.selected).toEqual([
+      { product_id: 'uuid-b', reason: 'б' },
+      { product_id: 'uuid-a', reason: 'а' },
+    ]);
+    const prompt = JSON.stringify(vi.mocked(llmClient.chatCompletion).mock.calls[0][0].messages);
+    expect(prompt).toContain('n=2; name=Ролл Б');
+    expect(prompt).not.toContain('uuid-b');
+  });
+
   it('rerankAndAnswer filters invalid product ids', async () => {
     vi.mocked(llmClient.chatCompletion).mockResolvedValue({
       content: JSON.stringify({

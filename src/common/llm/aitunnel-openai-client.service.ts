@@ -13,33 +13,51 @@ import {
   LlmClientError,
 } from './llm-client.interface';
 
+export interface GatewaySettings {
+  apiKey: string;
+  /** Named in the error when the key is missing. */
+  apiKeyVariable: string;
+  baseUrl: string;
+}
+
 type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
 
 @Injectable()
 export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
   private readonly logger = new Logger(AitunnelOpenAIClientService.name);
   private client!: OpenAI;
-  private apiKey = '';
-  private baseUrl = 'https://api.aitunnel.ru/v1/';
+  private gateway!: GatewaySettings;
   private defaultModel = 'gpt-4o-mini';
   private defaultMaxTokens = 1500;
   private reasoningEffort?: ReasoningEffort;
   private embeddingModel = 'text-embedding-3-small';
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(protected readonly config: ConfigService) {}
 
   onModuleInit(): void {
-    this.apiKey = this.config.get<string>('OPENAI_API_KEY') ?? '';
-    this.baseUrl = this.config.get<string>('OPENAI_BASE_URL') ?? 'https://api.aitunnel.ru/v1/';
+    this.gateway = this.gatewaySettings();
     this.defaultModel = this.config.get<string>('LLM_MODEL') ?? 'gpt-4o-mini';
     this.defaultMaxTokens = this.config.get<number>('LLM_MAX_TOKENS') ?? 1500;
     this.reasoningEffort = this.config.get<ReasoningEffort>('LLM_REASONING_EFFORT');
     this.embeddingModel = this.config.get<string>('EMBEDDING_MODEL') ?? 'text-embedding-3-small';
 
     this.client = new OpenAI({
-      apiKey: this.apiKey,
-      baseURL: this.baseUrl,
+      apiKey: this.gateway.apiKey,
+      baseURL: this.gateway.baseUrl,
     });
+  }
+
+  protected gatewaySettings(): GatewaySettings {
+    return {
+      apiKey: this.config.get<string>('OPENAI_API_KEY') ?? '',
+      apiKeyVariable: 'OPENAI_API_KEY',
+      baseUrl: this.config.get<string>('OPENAI_BASE_URL') ?? 'https://api.aitunnel.ru/v1/',
+    };
+  }
+
+  /** Model name as the gateway's catalog spells it. */
+  protected modelId(model: string): string {
+    return model;
   }
 
   async chatCompletion(options: ChatCompletionOptions): Promise<ChatCompletionResult> {
@@ -47,7 +65,7 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
 
     try {
       const response = await this.client.chat.completions.create({
-        model: options.model ?? this.defaultModel,
+        model: this.modelId(options.model ?? this.defaultModel),
         messages: this.toSdkMessages(options.messages),
         max_tokens: options.max_tokens ?? this.defaultMaxTokens,
         temperature: options.temperature,
@@ -55,7 +73,8 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
         ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort as any } : {}),
       });
 
-      const content = response.choices[0]?.message?.content;
+      this.throwOnErrorBody(response);
+      const content = response.choices?.[0]?.message?.content;
       if (!content) {
         throw new LlmClientError('Empty response from LLM', 'INVALID_RESPONSE');
       }
@@ -81,7 +100,7 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
 
     try {
       const stream = await this.client.chat.completions.create({
-        model: options.model ?? this.defaultModel,
+        model: this.modelId(options.model ?? this.defaultModel),
         messages: this.toSdkMessages(options.messages),
         max_tokens: options.max_tokens ?? this.defaultMaxTokens,
         temperature: options.temperature,
@@ -106,9 +125,11 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
 
     try {
       const response = await this.client.embeddings.create({
-        model: model ?? this.embeddingModel,
+        model: this.modelId(model ?? this.embeddingModel),
         input: texts,
       });
+
+      this.throwOnErrorBody(response);
 
       return {
         embeddings: response.data.map((item) => item.embedding),
@@ -122,11 +143,11 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
   async getBalance(): Promise<BalanceResult> {
     this.ensureConfigured();
 
-    const balanceUrl = new URL('aitunnel/balance', this.baseUrl).toString();
+    const balanceUrl = new URL('aitunnel/balance', this.gateway.baseUrl).toString();
 
     try {
       const response = await axios.get<{ balance: number; currency?: string }>(balanceUrl, {
-        headers: { Authorization: `Bearer ${this.apiKey}` },
+        headers: { Authorization: `Bearer ${this.gateway.apiKey}` },
         timeout: 5000,
       });
 
@@ -140,12 +161,22 @@ export class AitunnelOpenAIClientService implements LlmClient, OnModuleInit {
   }
 
   private ensureConfigured(): void {
-    if (!this.apiKey) {
+    if (!this.gateway.apiKey) {
       throw new LlmClientError(
-        'OPENAI_API_KEY is not configured. Set it in .env for AITunnel access.',
+        `${this.gateway.apiKeyVariable} is not configured. Set it in .env.`,
         'AUTHENTICATION',
       );
     }
+  }
+
+  /** RouterAI reports provider failures as HTTP 200 with an `error` body, which the SDK accepts. */
+  private throwOnErrorBody(response: unknown): void {
+    const error = (response as { error?: { message?: string; code?: number } }).error;
+    if (!error) return;
+    throw new LlmClientError(
+      `Gateway error ${error.code ?? ''}: ${error.message ?? 'no message'}`,
+      error.code === 429 ? 'RATE_LIMIT' : 'API',
+    );
   }
 
   private toSdkMessages(

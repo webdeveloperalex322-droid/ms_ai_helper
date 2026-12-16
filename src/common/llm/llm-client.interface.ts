@@ -68,8 +68,9 @@ export class LlmClientError extends Error {
 }
 
 /**
- * Low-level client for LLM requests via AITunnel (OpenAI-compatible API).
+ * Low-level client for LLM requests via an OpenAI-compatible gateway (LLM_GATEWAY).
  * @see https://docs.aitunnel.ru/guides/python-openai-sdk.html
+ * @see https://routerai.ru/docs/guides/overview/quickstart
  */
 export interface LlmClient {
   chatCompletion(options: ChatCompletionOptions): Promise<ChatCompletionResult>;

@@ -222,8 +222,12 @@ const configSchema = z.object({
   CATALOG_API_MODE: z.enum(['mock', 'real']).default('mock'),
 
   LLM_PROVIDER: z.enum(['mock', 'openai']).default('mock'),
+  /** Which OpenAI-compatible gateway serves chat and embeddings. */
+  LLM_GATEWAY: z.enum(['aitunnel', 'routerai']).default('aitunnel'),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_BASE_URL: z.string().url().default('https://api.aitunnel.ru/v1/'),
+  ROUTERAI_API_KEY: z.string().optional(),
+  ROUTERAI_BASE_URL: z.string().url().default('https://routerai.ru/api/v1/'),
   LLM_MODEL: z.string().default('gpt-4o-mini'),
   LLM_MAX_TOKENS: z.coerce.number().default(1500),
   /** Only for reasoning models; `none` answers faster. Empty: the provider's default. */
@@ -239,6 +243,8 @@ const configSchema = z.object({
   MAX_CANDIDATES_FOR_LLM: z.coerce.number().default(30),
   MAX_CARDS_IN_RESPONSE: z.coerce.number().default(5),
   LLM_TIMEOUT_MS: z.coerce.number().default(6000),
+  /** A second intent request starts if the first one is not answered by then. */
+  LLM_INTENT_HEDGE_MS: z.coerce.number().default(2500),
   /** Given to guests who complain or ask about their order. */
   SUPPORT_PHONE: z.string().default('8 (800) 707-55-50'),
   SESSION_TTL_MINUTES: z.coerce.number().default(60),
@@ -320,11 +326,12 @@ export function validateConfig(config: Record<string, unknown>): AppConfig {
   const data = result.data;
   const violations: string[] = [];
 
-  if (data.LLM_PROVIDER === 'openai' && !data.OPENAI_API_KEY) {
-    violations.push('OPENAI_API_KEY is required when LLM_PROVIDER=openai');
+  const gatewayKey = data.LLM_GATEWAY === 'routerai' ? 'ROUTERAI_API_KEY' : 'OPENAI_API_KEY';
+  if (data.LLM_PROVIDER === 'openai' && !data[gatewayKey]) {
+    violations.push(`${gatewayKey} is required when LLM_PROVIDER=openai`);
   }
-  if (data.EMBEDDING_PROVIDER === 'openai' && !data.OPENAI_API_KEY) {
-    violations.push('OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai');
+  if (data.EMBEDDING_PROVIDER === 'openai' && !data[gatewayKey]) {
+    violations.push(`${gatewayKey} is required when EMBEDDING_PROVIDER=openai`);
   }
 
   let clientApiKeys: ClientApiKeyEntry[] = [];

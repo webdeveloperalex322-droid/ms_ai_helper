@@ -58,6 +58,11 @@ export class InfoAnswerService {
     private readonly config: ConfigService,
   ) {}
 
+  /** Lets the search run alongside intent parsing instead of after it. */
+  prefetch(question: string): void {
+    this.search.prefetch(question);
+  }
+
   async answer(request: InfoAnswerRequest): Promise<InfoAnswerResult> {
     const found = await this.search
       .search({ query: request.question, rn: request.rn, br: request.br, topK: INFO_TOP_K })

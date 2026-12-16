@@ -57,16 +57,24 @@ export class SiteKnowledgeSearchService {
     private readonly embeddings: EmbeddingService,
   ) {}
 
+  /** Starts embedding a question before it is known to be a service one; `search` reuses it. */
+  prefetch(query: string): void {
+    const text = query.trim();
+    if (text) void this.embeddings.embedQuery(text).catch(() => undefined);
+  }
+
   async search(input: KnowledgeSearchInput): Promise<KnowledgePassage[]> {
     const topK = input.topK ?? DEFAULT_TOP_K;
     const query = input.query.trim();
     if (!query) return [];
 
-    const queryVector = await this.embeddings.embedQuery(query);
+    const queryVector = await this.embeddings.embedQuery(query).catch(() => null);
 
     const none = (): KnowledgeHit[] => [];
     const [semantic, keyword] = await Promise.all([
-      this.vectorSearch(queryVector, input.rn, input.br, CANDIDATE_LIMIT).catch(none),
+      queryVector
+        ? this.vectorSearch(queryVector, input.rn, input.br, CANDIDATE_LIMIT).catch(none)
+        : none(),
       this.keywordSearch(query, input.rn, input.br, CANDIDATE_LIMIT).catch(none),
     ]);
 

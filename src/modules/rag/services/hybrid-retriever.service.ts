@@ -10,6 +10,8 @@ import {
 
 export interface RetrievalQuery {
   query: string;
+  /** Text for the vector search when it differs from the keywords, e.g. the guest's own words. */
+  semanticQuery?: string;
   rn: string;
   br: string;
   target: string;
@@ -52,19 +54,23 @@ export class HybridRetrieverService {
       }));
     }
 
-    // 1. Embed query
-    const queryVector = await this.embeddingService.embedQuery(input.query);
+    // 1. Embed query; without a vector the keyword search still works
+    const queryVector = await this.embeddingService
+      .embedQuery(input.semanticQuery ?? input.query)
+      .catch(() => null);
 
     // 2. Parallel search
     const [vectorResults, keywordResults] = await Promise.all([
-      this.vectorSearch
-        .search(queryVector, {
-          rn: input.rn,
-          br: input.br,
-          target: input.target,
-          topK: 50,
-        })
-        .catch(() => []),
+      queryVector
+        ? this.vectorSearch
+            .search(queryVector, {
+              rn: input.rn,
+              br: input.br,
+              target: input.target,
+              topK: 50,
+            })
+            .catch(() => [])
+        : [],
       this.keywordSearch.search(input.query, input.rn, input.br, input.target, 50).catch(() => []),
     ]);
 
@@ -122,9 +128,9 @@ export class HybridRetrieverService {
 
     // The search takes the top hits of the whole menu, so a small category can be missing from
     // them entirely. Its products are known exactly: append the ones the search did not rank.
-    // The same goes for the few dishes that fit a diet.
-    const { categoryIds, categoryNames, categorySlugs, diet } = input.filters ?? {};
-    if (diet || categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
+    // The same goes for the few dishes that are spicy or fit a diet.
+    const { categoryIds, categoryNames, categorySlugs, diet, spicy } = input.filters ?? {};
+    if (diet || spicy || categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
       for (const product of allProducts) {
         if (candidateMap.has(product.id)) continue;
         const scores = { semanticScore: 0, keywordScore: 0 };

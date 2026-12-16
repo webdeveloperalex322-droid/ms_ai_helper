@@ -133,6 +133,7 @@ export class AssistantOrchestratorService {
         retrievalQuery = suggestionResult.payload.retrieval_query;
         fallbackPayload = suggestionResult.fallbackPayload;
       } else if (request.userMessage) {
+        this.infoAnswer.prefetch(request.userMessage);
         intentResult = await this.intentParser.parse(request.userMessage, {
           rn: request.rn,
           target: request.target,
@@ -215,6 +216,7 @@ export class AssistantOrchestratorService {
         request.br,
         request.target,
         retrievalQuery,
+        request.userMessage,
       );
 
       if (shortlist.length === 0) {

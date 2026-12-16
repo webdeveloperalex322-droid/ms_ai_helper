@@ -18,9 +18,13 @@ const INTENT_VALUES = [
   'unsupported',
 ] as const;
 
+/** Answer time is mostly the number of tokens the model writes, so the output is kept minimal. */
+const COMPACT_JSON =
+  'Верни ТОЛЬКО валидный JSON одной строкой: без markdown, отступов и переносов между полями.';
+
 export function buildIntentParseMessages(input: IntentParseInput) {
   const system = `Ты парсер намерений для AI-помощника доставки суши и роллов.
-Верни ТОЛЬКО валидный JSON без markdown.
+${COMPACT_JSON}
 
 Допустимые intent: ${INTENT_VALUES.join(', ')}.
 
@@ -50,8 +54,7 @@ export function buildIntentParseMessages(input: IntentParseInput) {
    «суп» → код категории с супами, «сет» → код категории с сетами.
 3. budget_max — число в рублях, если пользователь указал бюджет («до 1500»).
 4. excluded_ingredients — ингредиенты после «без».
-5. need_clarification=true только если без уточнения нельзя подобрать товары.
-6. confidence — число от 0 до 1.`;
+5. В slots пиши только заполненные поля, пустые и null не пиши.`;
 
   const contextParts: string[] = [];
   if (input.screenContext) contextParts.push(`Экран: ${input.screenContext}`);
@@ -66,14 +69,7 @@ export function buildIntentParseMessages(input: IntentParseInput) {
   const userContent = [
     `Сообщение пользователя: ${input.message}`,
     contextParts.length ? `Контекст:\n${contextParts.join('\n')}` : null,
-    `Формат ответа:
-{
-  "intent": "...",
-  "slots": {},
-  "need_clarification": false,
-  "clarification_question": null,
-  "confidence": 0.9
-}`,
+    'Формат ответа: {"intent":"...","slots":{}}',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -91,12 +87,12 @@ export function buildRerankMessages(input: RerankerInput) {
     input.constraints.sort === 'calories' ||
     input.constraints.calories_max ||
     /калор|ккал|кбжу/i.test(input.user_request);
-  const candidatesJson = input.candidates.map((c) =>
-    formatCandidate(withCalories ? c : { ...c, calories: undefined }),
+  const candidateLines = input.candidates.map((c, index) =>
+    formatCandidate(withCalories ? c : { ...c, calories: undefined }, index + 1),
   );
 
   const system = `Ты помощник по подбору товаров из меню доставки суши.
-Выбирай ТОЛЬКО product_id из переданного списка кандидатов.
+Выбирай ТОЛЬКО из переданного списка кандидатов и указывай номер кандидата (n).
 Не придумывай товары, цены и состав.
 Не давай медицинских гарантий по аллергиям. Никогда не называй блюда безопасными.
 
@@ -109,24 +105,23 @@ export function buildRerankMessages(input: RerankerInput) {
   скажи об этом и не выдавай остальные за подходящие.
 - sort в ограничениях значит, что блюда уже упорядочены: price — от самых дешёвых, calories —
   от самых лёгких. Назови первое и выбери несколько первых по порядку.
+- Пиши коротко: одно-три предложения. Выбранные блюда гость увидит карточками с названием и
+  ценой, поэтому не перечисляй в тексте их все: назови одно-два или общую черту.
 - Не считай общую сумму заказа.
 - Гость не знает, как ты устроен: не упоминай кандидатов, список, переданные данные и ограничения.
   Вместо этого говори «в меню».
-Верни ТОЛЬКО валидный JSON без markdown.`;
+reason — до 6 слов, чем блюдо подходит; название и цену не повторяй.
+need_clarification и clarification_question добавляй, только если без уточнения не ответить.
+${COMPACT_JSON}`;
 
   const userContent = [
     `Запрос пользователя: ${input.user_request}`,
     `Ограничения: ${JSON.stringify(input.constraints)}`,
-    `Кандидаты (${input.candidates.length}):\n${candidatesJson.join('\n')}`,
+    `Кандидаты (${input.candidates.length}):\n${candidateLines.join('\n')}`,
     `Выбери до ${maxCards} лучших товаров.`,
-    `Формат ответа:
-{
-  "selected": [{"product_id": "...", "reason": "краткая причина на русском"}],
-  "reply_text": "короткий ответ пользователю",
-  "quick_replies": ["вариант 1", "вариант 2"],
-  "need_clarification": false,
-  "clarification_question": null
-}`,
+    'Формат ответа: {"reply_text":"короткий ответ пользователю",' +
+      '"selected":[{"n":1,"reason":"краткая причина на русском"}],' +
+      '"quick_replies":["вариант 1","вариант 2"]}',
   ].join('\n\n');
 
   return [
@@ -157,23 +152,18 @@ export function buildKnowledgeAnswerMessages(input: KnowledgeAnswerInput) {
   говори «на сайте».
 - Отвечай кратко (до 600 символов, список ресторанов — до 1100), по-русски, дружелюбно, без
   markdown внутри текста.
-- В used_passage_ids перечисли id фрагментов, на которые опирался ответ.
+- В used_passages перечисли номера фрагментов, на которые опирался ответ.
 - quick_replies — до 3 коротких следующих вопросов по теме.
-- Верни ТОЛЬКО валидный JSON без markdown.`;
+- ${COMPACT_JSON}`;
 
-  const passages = input.passages.map((p) => formatPassage(p)).join('\n\n');
+  const passages = input.passages.map((p, index) => formatPassage(p, index + 1)).join('\n\n');
 
   const userContent = [
     `Вопрос пользователя: ${input.question}`,
     input.city_name ? `Город: ${input.city_name}` : null,
     `Фрагменты страниц сайта (${input.passages.length}):\n${passages}`,
-    `Формат ответа:
-{
-  "answer_text": "ответ пользователю",
-  "used_passage_ids": ["id1"],
-  "not_found": false,
-  "quick_replies": ["вопрос 1", "вопрос 2"]
-}`,
+    'Формат ответа: {"answer_text":"ответ пользователю","used_passages":[1],' +
+      '"not_found":false,"quick_replies":["вопрос 1","вопрос 2"]}',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -184,14 +174,14 @@ export function buildKnowledgeAnswerMessages(input: KnowledgeAnswerInput) {
   ];
 }
 
-function formatPassage(passage: KnowledgePassageInput): string {
+function formatPassage(passage: KnowledgePassageInput, n: number): string {
   const header = passage.heading ? `${passage.title} › ${passage.heading}` : passage.title;
-  return `[${passage.id}] ${header}\n${passage.text}`;
+  return `[${n}] ${header}\n${passage.text}`;
 }
 
-function formatCandidate(candidate: ProductCandidate): string {
+function formatCandidate(candidate: ProductCandidate, n: number): string {
   const parts = [
-    `id=${candidate.product_id}`,
+    `n=${n}`,
     `name=${candidate.name}`,
     `price=${candidate.price} ${candidate.currency}`,
   ];
@@ -199,6 +189,5 @@ function formatCandidate(candidate: ProductCandidate): string {
   if (candidate.allergens?.length) parts.push(`allergens=${candidate.allergens.join(', ')}`);
   if (candidate.tags?.length) parts.push(`tags=${candidate.tags.join(', ')}`);
   if (candidate.calories) parts.push(`calories=${candidate.calories}`);
-  if (candidate.category_id) parts.push(`category=${candidate.category_id}`);
   return `- ${parts.join('; ')}`;
 }

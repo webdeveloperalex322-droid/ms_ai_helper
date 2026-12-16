@@ -109,6 +109,25 @@ describe('ShortlistBuilderService — category resolution', () => {
   });
 });
 
+describe('ShortlistBuilderService — semantic query', () => {
+  const semanticQueryFor = async (slots: Record<string, unknown>, preset?: string) => {
+    const { service, hybridRetriever } = makeService();
+    await service.buildWithContext(makeIntent(slots), RN, BR, TARGET, preset, 'слова гостя');
+    return hybridRetriever.retrieve.mock.calls[0][0].semanticQuery;
+  };
+
+  it("uses the guest's words", async () => {
+    expect(await semanticQueryFor({ category: 'roll' })).toBe('слова гостя');
+  });
+
+  it('does not use them for exclusions, diets, allergies and presets', async () => {
+    expect(await semanticQueryFor({ excluded_ingredients: ['рыба'] })).toBeUndefined();
+    expect(await semanticQueryFor({ diet: 'vegan' })).toBeUndefined();
+    expect(await semanticQueryFor({ allergy_risk: true })).toBeUndefined();
+    expect(await semanticQueryFor({}, 'запрос подсказки')).toBeUndefined();
+  });
+});
+
 describe('ShortlistBuilderService — category without products in the city', () => {
   const pizza = {
     categoryIds: ['c'],

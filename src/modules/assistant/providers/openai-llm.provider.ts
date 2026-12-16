@@ -24,6 +24,7 @@ import {
   parseKnowledgeAnswerResponse,
   parseRerankResponse,
 } from '../../../common/llm/llm-response.parser';
+import { hedged } from '../../../common/llm/hedged';
 
 @Injectable()
 export class OpenAILLMProvider implements LLMProvider {
@@ -36,13 +37,23 @@ export class OpenAILLMProvider implements LLMProvider {
 
   async parseIntent(input: IntentParseInput): Promise<IntentResult> {
     try {
-      const response = await this.llmClient.chatCompletion({
-        messages: buildIntentParseMessages(input),
-        response_format: { type: 'json_object' },
-        max_tokens: this.config.get<number>('LLM_MAX_TOKENS') ?? 1500,
-      });
-
-      return parseIntentResponse(response.content);
+      const messages = buildIntentParseMessages(input);
+      // Nothing can be shown before the intent is known, so one stuck request must not hold it.
+      return await hedged(
+        async () => {
+          const response = await this.llmClient.chatCompletion({
+            messages,
+            response_format: { type: 'json_object' },
+            max_tokens: this.config.get<number>('LLM_MAX_TOKENS') ?? 1500,
+          });
+          return parseIntentResponse(response.content);
+        },
+        {
+          hedgeAfterMs: this.config.get<number>('LLM_INTENT_HEDGE_MS') ?? 2500,
+          // Longer than for the answer: without an intent the guest gets an error, not a fallback.
+          timeoutMs: 2 * (this.config.get<number>('LLM_TIMEOUT_MS') ?? 6000),
+        },
+      );
     } catch (error) {
       this.logError('parseIntent', error);
       throw error;

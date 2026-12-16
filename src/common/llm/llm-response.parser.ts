@@ -19,12 +19,11 @@ export function parseKnowledgeAnswerResponse(
   passages: KnowledgePassageInput[],
 ): KnowledgeAnswerResult {
   const parsed = parseJson(raw);
-  const allowedIds = new Set(passages.map((p) => p.id));
+  const resolveId = idResolver(passages.map((p) => p.id));
 
-  const usedIds = Array.isArray(parsed.used_passage_ids)
-    ? parsed.used_passage_ids.filter(
-        (id: unknown): id is string => typeof id === 'string' && allowedIds.has(id),
-      )
+  const used = parsed.used_passages ?? parsed.used_passage_ids;
+  const usedIds = Array.isArray(used)
+    ? used.map(resolveId).filter((id): id is string => id !== undefined)
     : [];
 
   const quickReplies = Array.isArray(parsed.quick_replies)
@@ -65,23 +64,17 @@ export function parseRerankResponse(
   maxCards: number,
 ): LLMRerankerResult {
   const parsed = parseJson(raw);
-  const allowedIds = new Set(candidates.map((c) => c.product_id));
+  const resolveId = idResolver(candidates.map((c) => c.product_id));
 
-  const selected = Array.isArray(parsed.selected)
-    ? parsed.selected
-        .filter(
-          (item: unknown): item is { product_id: string; reason: string } =>
-            typeof item === 'object' &&
-            item !== null &&
-            typeof (item as { product_id?: unknown }).product_id === 'string' &&
-            allowedIds.has((item as { product_id: string }).product_id),
-        )
-        .map((item) => ({
-          product_id: item.product_id,
-          reason: typeof item.reason === 'string' ? item.reason : 'подходит по запросу',
-        }))
-        .slice(0, maxCards)
-    : [];
+  const selectedById = new Map<string, string>();
+  for (const item of Array.isArray(parsed.selected) ? parsed.selected : []) {
+    const id = resolveId(item?.n ?? item?.product_id);
+    if (!id || selectedById.has(id)) continue;
+    selectedById.set(id, typeof item.reason === 'string' ? item.reason : 'подходит по запросу');
+  }
+  const selected = [...selectedById]
+    .map(([product_id, reason]) => ({ product_id, reason }))
+    .slice(0, maxCards);
 
   const quickReplies = Array.isArray(parsed.quick_replies)
     ? parsed.quick_replies.filter((item: unknown): item is string => typeof item === 'string')
@@ -97,6 +90,19 @@ export function parseRerankResponse(
     need_clarification: Boolean(parsed.need_clarification),
     clarification_question:
       typeof parsed.clarification_question === 'string' ? parsed.clarification_question : null,
+  };
+}
+
+/**
+ * The prompts number the items from 1, because a model spends seconds copying UUIDs. A full id is
+ * accepted too; anything the model was not given resolves to undefined.
+ */
+function idResolver(ids: string[]): (ref: unknown) => string | undefined {
+  const known = new Set(ids);
+  return (ref) => {
+    if (typeof ref === 'string' && known.has(ref)) return ref;
+    const isNumber = typeof ref === 'number' || (typeof ref === 'string' && /^\d+$/.test(ref));
+    return isNumber ? ids[Number(ref) - 1] : undefined;
   };
 }
 
