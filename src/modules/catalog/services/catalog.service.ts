@@ -29,6 +29,8 @@ export interface CatalogFilters {
   categorySlugs?: string[];
   preferredIngredients?: string[];
   excludedIngredients?: string[];
+  /** The exclusion is an allergy: also drop dishes with sauces of undisclosed composition. */
+  allergy?: boolean;
   spicy?: boolean;
   /**
    * Upper calorie bound, in the unit the catalogue provider reports. Products
@@ -145,7 +147,10 @@ export class CatalogService {
     if (filters.excludedIngredients?.length) {
       // A set names its rolls, not what is inside them, so their compositions are looked up.
       const index = results.some(hasCompositeEntry) ? await this.loadCompositions(rn) : undefined;
-      results = results.filter((p) => !violatesExclusions(p, filters.excludedIngredients!, index));
+      results = results.filter(
+        (p) =>
+          !violatesExclusions(p, filters.excludedIngredients!, index, { allergy: filters.allergy }),
+      );
     }
 
     if (filters.preferredIngredients?.length) {

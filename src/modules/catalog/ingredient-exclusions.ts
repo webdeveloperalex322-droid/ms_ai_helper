@@ -64,6 +64,12 @@ const SEAFOOD = [
   'лангуст',
 ];
 
+/**
+ * Sauces whose composition the catalogue does not disclose; Caesar often has anchovies, the rest
+ * may carry roe. Excluded for an allergy only, until the kitchen confirms what is in them.
+ */
+const UNDISCLOSED_SAUCES = ['цезар', 'монако', 'спайси', 'лава', 'оливье'];
+
 /** `trigger` is tested against the start of every word of the requested exclusion. */
 const CONCEPTS: { label: string; trigger: RegExp; stems: string[] }[] = [
   { label: 'рыба', trigger: /^рыб/, stems: FISH },
@@ -185,12 +191,14 @@ function startsAnyWord(text: string, stems: string[]): boolean {
 
 /**
  * Whether the product must be dropped for the requested exclusions. Without `index` the rolls of
- * a set are not looked up and only the product's own text is checked.
+ * a set are not looked up and only the product's own text is checked. `allergy` also rejects
+ * sauces of undisclosed composition.
  */
 export function violatesExclusions(
   product: ProductComposition,
   exclusions: string[],
   index?: CompositionIndex,
+  { allergy = false }: { allergy?: boolean } = {},
 ): boolean {
   const components = index ? componentKeys(product) : [];
 
@@ -200,6 +208,7 @@ export function violatesExclusions(
 
     const stems = conceptsFor(term).flatMap((concept) => concept.stems);
     const isConcept = stems.length > 0;
+    if (isConcept && allergy) stems.push(...UNDISCLOSED_SAUCES);
     // Terms outside the dictionary keep the substring rule of ADR-016.
     const matches = isConcept
       ? (text: string) => startsAnyWord(text, stems)

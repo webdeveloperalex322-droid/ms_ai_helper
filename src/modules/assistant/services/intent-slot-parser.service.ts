@@ -4,7 +4,7 @@ import {
   CategoryResolverService,
   LEGACY_CATEGORY_SLUGS,
 } from '../../catalog/services/category-resolver.service';
-import { extractExclusions, mergeExclusions } from './message-exclusions';
+import { extractExclusions, mentionsAllergy, mergeExclusions } from './message-exclusions';
 
 const MAX_KNOWN_CATEGORIES = 40;
 
@@ -37,7 +37,12 @@ export class IntentSlotParserService {
       knownIngredients: KNOWN_INGREDIENTS,
     });
 
-    return { ...result, slots: mergeExclusions(result.slots, extractExclusions(message)) };
+    const slots = mergeExclusions(result.slots, extractExclusions(message));
+    // The model does not always flag an allergy, and the stricter filter depends on it.
+    return {
+      ...result,
+      slots: mentionsAllergy(message) ? { ...slots, allergy_risk: true } : slots,
+    };
   }
 
   parseFromPayload(payload: { intent: string; slots: Record<string, any> }): IntentResult {

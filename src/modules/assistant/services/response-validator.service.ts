@@ -149,7 +149,11 @@ export class ResponseValidatorService {
     // Rule 7: excluded ingredients. The rolls of a set were already checked for the shortlist.
     if (context.slots.excluded_ingredients?.length) {
       for (const excluded of context.slots.excluded_ingredients) {
-        if (violatesExclusions(product, [excluded])) {
+        if (
+          violatesExclusions(product, [excluded], undefined, {
+            allergy: context.slots.allergy_risk,
+          })
+        ) {
           errors.push({
             code: 'EXCLUDED_INGREDIENT',
             product_id: card.product_id,
