@@ -30,8 +30,10 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
     const cached = this.queries.get(text);
     if (cached) return cached;
 
-    const pending = hedged(async () => {
-      const result = await this.llmClient.createEmbeddings(text, this.modelName());
+    const pending = hedged(async (isSecond) => {
+      const result = await this.llmClient.createEmbeddings(text, this.modelName(), {
+        useFallback: isSecond,
+      });
       return result.embeddings[0] ?? [];
     }, QUERY_HEDGE);
     this.queries.set(text, pending);

@@ -63,6 +63,25 @@ describe('validateConfig — existing behavior (regression)', () => {
     expect(validateConfig({ ...env, ROUTERAI_API_KEY: 'k' }).LLM_GATEWAY).toBe('routerai');
   });
 
+  it('checks the fallback gateway settings', () => {
+    const env = {
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+      LLM_GATEWAY: 'routerai',
+      ROUTERAI_API_KEY: 'k',
+    };
+
+    expect(() => validateConfig({ ...env, LLM_FALLBACK_GATEWAY: 'routerai' })).toThrow(
+      /must differ from LLM_GATEWAY/,
+    );
+    expect(() => validateConfig({ ...env, LLM_FALLBACK_GATEWAY: 'aitunnel' })).toThrow(
+      /OPENAI_API_KEY is required.*LLM_FALLBACK_MODEL is required/,
+    );
+    expect(validateConfig({ ...env, LLM_FALLBACK_GATEWAY: '' }).LLM_FALLBACK_GATEWAY).toBe(
+      undefined,
+    );
+  });
+
   it('rejects a malformed CLIENT_API_KEYS entry with the existing message', () => {
     expect(() =>
       validateConfig({

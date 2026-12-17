@@ -9,7 +9,10 @@ export interface HedgeOptions {
  * Runs `attempt`, and once more if it is slow or fails; the first success wins. Meant for short
  * idempotent requests, where an occasional duplicate costs less than a guest waiting 20 seconds.
  */
-export function hedged<T>(attempt: () => Promise<T>, options: HedgeOptions): Promise<T> {
+export function hedged<T>(
+  attempt: (isSecond: boolean) => Promise<T>,
+  options: HedgeOptions,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let launched = 0;
     let failed = 0;
@@ -21,7 +24,7 @@ export function hedged<T>(attempt: () => Promise<T>, options: HedgeOptions): Pro
     };
     const launch = () => {
       launched += 1;
-      attempt().then(
+      attempt(launched === 2).then(
         (value) => settle(() => resolve(value)),
         (error) => {
           failed += 1;

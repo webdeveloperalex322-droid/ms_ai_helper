@@ -40,9 +40,10 @@ export class OpenAILLMProvider implements LLMProvider {
       const messages = buildIntentParseMessages(input);
       // Nothing can be shown before the intent is known, so one stuck request must not hold it.
       return await hedged(
-        async () => {
+        async (isSecond) => {
           const response = await this.llmClient.chatCompletion({
             messages,
+            useFallback: isSecond,
             response_format: { type: 'json_object' },
             max_tokens: this.config.get<number>('LLM_MAX_TOKENS') ?? 1500,
           });

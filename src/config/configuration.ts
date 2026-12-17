@@ -228,6 +228,14 @@ const configSchema = z.object({
   OPENAI_BASE_URL: z.string().url().default('https://api.aitunnel.ru/v1/'),
   ROUTERAI_API_KEY: z.string().optional(),
   ROUTERAI_BASE_URL: z.string().url().default('https://routerai.ru/api/v1/'),
+  /** Second gateway, asked when the first one fails or is slow. Empty: no failover. */
+  LLM_FALLBACK_GATEWAY: z
+    .enum(['', 'aitunnel', 'routerai'])
+    .optional()
+    .transform((value) => value || undefined),
+  /** Chat model on the second gateway; catalogs differ, so it is set separately. */
+  LLM_FALLBACK_MODEL: z.string().optional(),
+  LLM_FAILOVER_AFTER_MS: z.coerce.number().default(4000),
   LLM_MODEL: z.string().default('gpt-4o-mini'),
   LLM_MAX_TOKENS: z.coerce.number().default(1500),
   /** Only for reasoning models; `none` answers faster. Empty: the provider's default. */
@@ -334,6 +342,19 @@ export function validateConfig(config: Record<string, unknown>): AppConfig {
   }
   if (data.EMBEDDING_PROVIDER === 'openai' && !data[gatewayKey]) {
     violations.push(`${gatewayKey} is required when EMBEDDING_PROVIDER=openai`);
+  }
+
+  if (data.LLM_FALLBACK_GATEWAY) {
+    const fallbackKey =
+      data.LLM_FALLBACK_GATEWAY === 'routerai' ? 'ROUTERAI_API_KEY' : 'OPENAI_API_KEY';
+    if (data.LLM_FALLBACK_GATEWAY === data.LLM_GATEWAY) {
+      violations.push('LLM_FALLBACK_GATEWAY must differ from LLM_GATEWAY');
+    } else if (!data[fallbackKey]) {
+      violations.push(`${fallbackKey} is required when LLM_FALLBACK_GATEWAY is set`);
+    }
+    if (!data.LLM_FALLBACK_MODEL) {
+      violations.push('LLM_FALLBACK_MODEL is required when LLM_FALLBACK_GATEWAY is set');
+    }
   }
 
   let clientApiKeys: ClientApiKeyEntry[] = [];

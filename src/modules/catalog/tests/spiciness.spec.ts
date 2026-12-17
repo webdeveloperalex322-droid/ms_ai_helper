@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CatalogService } from '../services/catalog.service';
-import { isSpicy } from '../spiciness';
+import { isSpicy, mayBeSpicy } from '../spiciness';
 
 const dish = (name: string, ingredients: string[], price: string, categoryName = 'Меню') => ({
   products: { id: name, name, ingredients, categoryName, tags: null, calories: '100' },
@@ -17,9 +17,15 @@ const MENU = [
   dish('Мини ролл с беконом', ['Бекон', 'спайси соус'], '159'),
 ];
 
-function catalog() {
-  const query: any = { from: () => query, innerJoin: () => query, where: async () => MENU };
-  return new CatalogService({ select: () => query } as any);
+function catalog(menu = MENU) {
+  const query = (rows: unknown[]) => {
+    const self: any = { from: () => self, innerJoin: () => self, where: async () => rows };
+    return self;
+  };
+  // With explicit columns it is the lookup of set compositions, which reads products alone.
+  return new CatalogService({
+    select: (columns?: object) => query(columns ? menu.map((row) => row.products) : menu),
+  } as any);
 }
 const names = (list: Array<{ name: string }>) => list.map((p) => p.name);
 
@@ -45,7 +51,32 @@ describe('isSpicy', () => {
   });
 });
 
+describe('mayBeSpicy', () => {
+  it('is stricter than isSpicy for a guest who avoids heat', () => {
+    for (const ingredient of ['лава соус', 'чили сладкий соус', 'рисовые шарики (том ям)']) {
+      const roll = { name: 'Ролл', ingredients: [ingredient] };
+      expect([isSpicy(roll), mayBeSpicy(roll)]).toEqual([false, true]);
+    }
+    expect(mayBeSpicy({ name: 'Ролл Мидии яки хот', ingredients: ['унаги соус'] })).toBe(false);
+  });
+});
+
 describe('CatalogService.findByCity', () => {
+  it('drops spicy dishes and sets with a spicy roll inside', async () => {
+    const found = await catalog([
+      ...MENU,
+      dish('Сет Бекон', ['Мини ролл с беконом (8 шт.)'], '900'),
+      dish('Сет Сырный', ['Гункан Сырный (8 шт.)'], '900'),
+    ]).findByCity('rn', 'br', 'WEB', { spicy: false });
+
+    expect(names(found)).toEqual([
+      'Гохан для супа',
+      'Гункан Сырный',
+      'Ролл Мидии яки хот (мини)',
+      'Сет Сырный',
+    ]);
+  });
+
   it('returns only spicy dishes when asked for them, without the condiments', async () => {
     const found = await catalog().findByCity('rn', 'br', 'WEB', { spicy: true });
 

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LLMRerankerResult, IntentResult } from '../providers/llm.provider.interface';
 import { CatalogService } from '../../catalog/services/catalog.service';
 import { violatesExclusions } from '../../catalog/ingredient-exclusions';
+import { mayBeSpicy } from '../../catalog/spiciness';
 
 export interface ValidationContext {
   rn: string;
@@ -171,11 +172,8 @@ export class ResponseValidatorService {
     }
 
     // Rule 8 (slot-level): spicy constraint
-    if (context.slots.spicy === false) {
-      const tags = (product.tags as string[] | null) ?? [];
-      if (tags.some((t) => ['острый', 'острое', 'spicy'].includes(t.toLowerCase()))) {
-        errors.push({ code: 'SPICY_CONSTRAINT_VIOLATED', product_id: card.product_id });
-      }
+    if (context.slots.spicy === false && mayBeSpicy(product)) {
+      errors.push({ code: 'SPICY_CONSTRAINT_VIOLATED', product_id: card.product_id });
     }
 
     return errors;

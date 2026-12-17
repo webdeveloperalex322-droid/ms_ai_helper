@@ -227,6 +227,14 @@ function findComponent(key: string, index: CompositionIndex): ProductComposition
     .flatMap(([, products]) => products);
 }
 
+/** Products behind the rolls listed in a set; empty for an ordinary dish. */
+export function componentsOf(
+  product: ProductComposition,
+  index: CompositionIndex,
+): ProductComposition[] {
+  return componentKeys(product).flatMap((key) => findComponent(key, index));
+}
+
 /** Text check of one product: its name, ingredients and allergens. */
 function checkOwnText(product: ProductComposition, matches: (text: string) => boolean): Verdict {
   const ingredients = strings(product.ingredients);

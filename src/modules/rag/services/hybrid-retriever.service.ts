@@ -128,9 +128,15 @@ export class HybridRetrieverService {
 
     // The search takes the top hits of the whole menu, so a small category can be missing from
     // them entirely. Its products are known exactly: append the ones the search did not rank.
-    // The same goes for the few dishes that are spicy or fit a diet.
+    // The same goes for the few dishes that fit a diet or a wish about heat.
     const { categoryIds, categoryNames, categorySlugs, diet, spicy } = input.filters ?? {};
-    if (diet || spicy || categoryIds?.length || categoryNames?.length || categorySlugs?.length) {
+    if (
+      diet ||
+      spicy != null ||
+      categoryIds?.length ||
+      categoryNames?.length ||
+      categorySlugs?.length
+    ) {
       for (const product of allProducts) {
         if (candidateMap.has(product.id)) continue;
         const scores = { semanticScore: 0, keywordScore: 0 };
@@ -173,13 +179,6 @@ export class HybridRetrieverService {
         ingredients.map((i) => i.toLowerCase()).includes(ing.toLowerCase()),
       ).length;
       slotMatch += Math.min(matches * 15, 40);
-    }
-
-    if (filters.spicy === false) {
-      const tags = (product.tags as string[] | null) ?? [];
-      if (!tags.some((t) => ['острый', 'острое', 'spicy'].includes(t.toLowerCase()))) {
-        slotMatch += 10;
-      }
     }
 
     if (filters.attributeNames?.length) {

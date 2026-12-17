@@ -65,7 +65,10 @@ export class ShortlistBuilderService {
     // The message is already embedded by now, which saves a request. Not with exclusions: the vector
     // of "без рыбы" is closest to fish, and those hits are then filtered out.
     const excludes = Boolean(
-      slots.excluded_ingredients?.length || slots.diet || slots.allergy_risk,
+      slots.excluded_ingredients?.length ||
+      slots.diet ||
+      slots.allergy_risk ||
+      slots.spicy === false,
     );
     const semanticQuery = retrievalQuery || excludes ? undefined : message;
 
