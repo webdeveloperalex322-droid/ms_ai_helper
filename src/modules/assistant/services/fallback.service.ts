@@ -66,12 +66,17 @@ export class FallbackService {
     };
   }
 
-  forUnsupportedIntent(): FallbackResponse {
+  /** `service: false` when the city has no site knowledge: then only the menu can be offered. */
+  forUnsupportedIntent({ service = true }: { service?: boolean } = {}): FallbackResponse {
     return {
-      reply_text:
-        'Я пока помогаю только с вопросами по товарам из нашего меню. Спросите меня о роллах, сетах или ингредиентах!',
+      reply_text: service
+        ? 'С этим я не помогу. Я подбираю блюда из меню и отвечаю на вопросы о доставке, оплате, ' +
+          'акциях, бонусах и ресторанах.'
+        : 'С этим я не помогу. Я подбираю блюда из меню: спросите о роллах, сетах или ингредиентах.',
       cards: [],
-      quick_replies: ['Популярные роллы', 'Подобрать сет', 'Что с лососем?'],
+      quick_replies: service
+        ? ['Популярные роллы', 'Подобрать сет', 'Условия доставки']
+        : ['Популярные роллы', 'Подобрать сет', 'Что с лососем?'],
       actions: [],
       need_clarification: false,
       fallback_used: true,

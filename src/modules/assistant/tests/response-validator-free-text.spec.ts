@@ -17,7 +17,7 @@ describe('ResponseValidatorService.sanitizeFreeText', () => {
   });
 
   it('trims whitespace and handles empty input', () => {
-    expect(validator.sanitizeFreeText('  привет  ')).toBe('привет');
+    expect(validator.sanitizeFreeText('  оплата картой  ')).toBe('Оплата картой');
     expect(validator.sanitizeFreeText('')).toBe('');
   });
 

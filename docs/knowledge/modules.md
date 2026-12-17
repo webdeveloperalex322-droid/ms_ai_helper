@@ -6,7 +6,7 @@ Feature modules live under `src/modules/`; cross-cutting code under `src/common/
 
 ### `assistant/`
 
-Owns the product-answer request pipeline (see [architecture.md](architecture.md)). Controller → `AssistantOrchestratorService` → intent parse → shortlist → LLM rerank → validate → hydrate → log. Holds the domain `LLMProvider` (mock/openai swap by `LLM_PROVIDER`; `parseIntent` / `rerankAndAnswer` / `answerFromKnowledge`), fallback responses, response validation. `InfoAnswerService` ([info-answer.service.ts](../../src/modules/assistant/services/info-answer.service.ts)) answers `info_question` intents from the site knowledge base (search from `site-knowledge/`, grounded LLM answer, `open_url` action to the source page).
+Owns the product-answer request pipeline (see [architecture.md](architecture.md)). Controller → `AssistantOrchestratorService` → intent parse → shortlist → LLM rerank → validate → hydrate → log. Holds the domain `LLMProvider` (mock/openai swap by `LLM_PROVIDER`; `parseIntent` / `rerankAndAnswer` / `answerFromKnowledge`), fallback responses, response validation. `InfoAnswerService` ([info-answer.service.ts](../../src/modules/assistant/services/info-answer.service.ts)) answers `info_question` intents from the site knowledge base (search from `site-knowledge/`, grounded LLM answer, `open_url` action to the source page). [answer-polish.ts](../../src/modules/assistant/services/answer-polish.ts) fixes wording the model gets wrong: card reasons, greetings, «RUB», useless quick replies (ADR-030).
 
 - Entry: [assistant.module.ts](../../src/modules/assistant/assistant.module.ts), [assistant-orchestrator.service.ts](../../src/modules/assistant/services/assistant-orchestrator.service.ts)
 
