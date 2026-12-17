@@ -140,7 +140,9 @@ describe('AssistantOrchestratorService — info_question', () => {
 
     const response = await orchestrator.handle(baseRequest);
 
-    expect(response.reply_text).toBe(new FallbackService().forUnsupportedIntent().reply_text);
+    expect(response.reply_text).toBe(
+      new FallbackService().forUnsupportedIntent({ service: false }).reply_text,
+    );
     expect(response.cards).toEqual([]);
     expect(logs[0]).toMatchObject({ validationStatus: 'info_empty', fallbackUsed: true });
   });

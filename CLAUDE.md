@@ -29,6 +29,9 @@ pnpm site:import data/site-pages/<city>.json [--force] [--dry-run]
                                       # load snapshot into site_pages + chunks + embeddings;
                                       # without it service questions (delivery/payment/bonuses)
                                       # fall back to the old "products only" refusal
+pnpm dialogs:run --key <client key> --questions data/dialogs/questions.txt --out data/dialogs/<date>.md
+                                      # ask the API a question list, save full answers as markdown
+                                      # (--url, --br, --delay; 6.5 s pause: 10 questions/min per key)
 pnpm start:dev                        # watch-mode dev server -> http://localhost:3000/v1
                                       # Swagger: http://localhost:3000/v1/docs
 

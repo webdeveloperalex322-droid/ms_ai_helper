@@ -15,6 +15,7 @@ import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
 import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
 import { withDietNotice } from './diet-policy';
+import { shortComposition } from './answer-polish';
 import { complaintReply } from './guest-request';
 import { InfoAnswerService } from './info-answer.service';
 import { normalizeMessage } from './normalize-message';
@@ -267,8 +268,6 @@ export class AssistantOrchestratorService {
       }
       const slots = intentResult.slots;
       const isAllergy = isAllergyRequest(request.userMessage, slots);
-      const withNotices = (answer: AssistantResponse) =>
-        withDietNotice(isAllergy ? withAllergyNotice(answer, slots) : answer, slots, { isAllergy });
 
       // 3. Build shortlist
       const { candidates: shortlist, categoryLabel } = await this.shortlistBuilder.buildWithContext(
@@ -279,6 +278,16 @@ export class AssistantOrchestratorService {
         retrievalQuery,
         request.userMessage,
       );
+
+      // The fixed allergy and diet wording shows each dish's composition instead of one phrase.
+      const compositions = new Map(
+        shortlist.map((c) => [c.product_id, shortComposition(c.ingredients)] as const),
+      );
+      const withNotices = (answer: AssistantResponse) =>
+        withDietNotice(isAllergy ? withAllergyNotice(answer, slots, compositions) : answer, slots, {
+          isAllergy,
+          compositions,
+        });
 
       if (shortlist.length === 0) {
         const resp = request.suggestionId
@@ -346,6 +355,7 @@ export class AssistantOrchestratorService {
         slots: intentResult.slots,
         shortlistIds,
         maxCards,
+        userMessage: request.userMessage,
       });
 
       if (!validationResult.valid && validationResult.sanitized.selected.length === 0) {
@@ -438,7 +448,7 @@ export class AssistantOrchestratorService {
       // Knowledge base empty for this city: behave exactly as before this feature.
       const resp = request.suggestionId
         ? this.fallback.forSuggestionEmpty(fallbackPayload)
-        : this.fallback.forUnsupportedIntent();
+        : this.fallback.forUnsupportedIntent({ service: false });
       await this.logRequest(
         requestId,
         request,
