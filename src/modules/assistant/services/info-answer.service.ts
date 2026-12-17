@@ -17,6 +17,7 @@ import {
   openUrlAction,
   type InfoSource,
 } from './fallback.service';
+import { polishQuickReplies } from './answer-polish';
 
 export interface InfoAnswerRequest {
   question: string;
@@ -126,7 +127,8 @@ export class InfoAnswerService {
     const primary = used[0] ?? best;
     const source: InfoSource = { url: primary.url, title: primary.title };
     const sources = Array.from(new Set<string>((used.length ? used : [best]).map((p) => p.url)));
-    const quickReplies = result.quick_replies?.length ? result.quick_replies : INFO_QUICK_REPLIES;
+    const polished = polishQuickReplies(result.quick_replies, { userMessage: request.question });
+    const quickReplies = polished.length ? polished : INFO_QUICK_REPLIES;
 
     if (result.not_found) {
       const fb = this.fallback.forInfoNotFound(source);

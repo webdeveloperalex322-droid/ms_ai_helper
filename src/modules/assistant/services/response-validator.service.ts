@@ -3,6 +3,7 @@ import { LLMRerankerResult, IntentResult } from '../providers/llm.provider.inter
 import { CatalogService } from '../../catalog/services/catalog.service';
 import { violatesExclusions } from '../../catalog/ingredient-exclusions';
 import { mayBeSpicy } from '../../catalog/spiciness';
+import { polishQuickReplies, polishReasons, polishText, shortComposition } from './answer-polish';
 
 export interface ValidationContext {
   rn: string;
@@ -12,6 +13,8 @@ export interface ValidationContext {
   shortlistIds: string[];
   bannedPhrases?: string[];
   maxCards?: number;
+  /** The guest's words, so a quick reply does not offer them back. */
+  userMessage?: string | null;
 }
 
 export interface ValidationResult {
@@ -73,14 +76,20 @@ export class ResponseValidatorService {
     context: ValidationContext,
   ): Promise<ValidationResult> {
     const errors: ValidationError[] = [];
-    const validCards: typeof response.selected = [];
+    const validCards: Array<
+      (typeof response.selected)[number] & { composition: string | null; name: string }
+    > = [];
 
     const maxCards = context.maxCards ?? 5;
 
     for (const selected of response.selected) {
-      const cardErrors = await this.validateCard(selected, context);
-      if (cardErrors.length === 0) {
-        validCards.push(selected);
+      const { errors: cardErrors, product } = await this.validateCard(selected, context);
+      if (cardErrors.length === 0 && product) {
+        validCards.push({
+          ...selected,
+          name: product.name ?? '',
+          composition: shortComposition(product.ingredients),
+        });
       } else {
         errors.push(...cardErrors);
       }
@@ -99,10 +108,15 @@ export class ResponseValidatorService {
       valid: errors.length === 0 && truncatedCards.length === response.selected.length,
       sanitized: {
         ...response,
-        selected: truncatedCards.map((card) =>
-          SAFETY_CLAIM.test(card.reason ?? '') ? { ...card, reason: NEUTRAL_REASON } : card,
+        selected: polishReasons(
+          truncatedCards.map((card) =>
+            SAFETY_CLAIM.test(card.reason ?? '') ? { ...card, reason: NEUTRAL_REASON } : card,
+          ),
+        ).map(({ composition: _composition, name: _name, ...card }) => card),
+        quick_replies: polishQuickReplies(
+          response.quick_replies?.filter((reply) => !SAFETY_CLAIM.test(reply)),
+          { userMessage: context.userMessage, sortedByPrice: context.slots.sort === 'price' },
         ),
-        quick_replies: response.quick_replies?.filter((reply) => !SAFETY_CLAIM.test(reply)),
         reply_text: sanitizedReplyText,
       },
       errors,
@@ -112,13 +126,13 @@ export class ResponseValidatorService {
   private async validateCard(
     card: { product_id: string; reason: string },
     context: ValidationContext,
-  ): Promise<ValidationError[]> {
+  ) {
     const errors: ValidationError[] = [];
 
     // Rule 5: must be in shortlist
     if (!context.shortlistIds.includes(card.product_id)) {
       errors.push({ code: 'NOT_IN_SHORTLIST', product_id: card.product_id });
-      return errors; // no need to check further
+      return { errors, product: null }; // no need to check further
     }
 
     // Rule 1-4: product exists, available, price/name match
@@ -131,7 +145,7 @@ export class ResponseValidatorService {
 
     if (!product) {
       errors.push({ code: 'PRODUCT_NOT_FOUND', product_id: card.product_id });
-      return errors;
+      return { errors, product: null };
     }
 
     if (!product.cityProduct.isAvailable) {
@@ -176,7 +190,7 @@ export class ResponseValidatorService {
       errors.push({ code: 'SPICY_CONSTRAINT_VIOLATED', product_id: card.product_id });
     }
 
-    return errors;
+    return { errors, product };
   }
 
   private validateText(text: string, context: ValidationContext): ValidationError[] {
@@ -205,7 +219,7 @@ export class ResponseValidatorService {
 
   private sanitizeText(text: string, _context: ValidationContext): string {
     const isUnwanted = (value: string) => SAFETY_CLAIM.test(value) || UNWANTED_SENTENCE.test(value);
-    if (!isUnwanted(text)) return text;
+    if (!isUnwanted(text)) return polishText(text);
 
     // Drop the whole sentence: cutting the word out would leave the promise implied.
     const kept = text
@@ -213,7 +227,7 @@ export class ResponseValidatorService {
       .filter((sentence) => !isUnwanted(sentence))
       .join(' ')
       .trim();
-    return kept || NEUTRAL_REPLY;
+    return kept ? polishText(kept) : NEUTRAL_REPLY;
   }
 
   /**
@@ -223,7 +237,7 @@ export class ResponseValidatorService {
    * product answers, and those are exactly the topics a service answer covers.
    */
   sanitizeFreeText(text: string): string {
-    let sanitized = (text ?? '').trim();
+    let sanitized = polishText((text ?? '').trim());
 
     for (const pattern of ALLERGY_SAFETY_PATTERNS) {
       sanitized = sanitized.replace(new RegExp(pattern, 'gi'), 'уточните состав у ресторана');

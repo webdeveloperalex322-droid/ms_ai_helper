@@ -68,6 +68,7 @@
     "rag:index-all": "tsx scripts/rag-index-all.ts",
     "site:crawl": "tsx scripts/site-crawl.ts",
     "site:import": "tsx scripts/site-import.ts",
+    "dialogs:run": "tsx scripts/dialogs-run.ts",
     "db:studio": "drizzle-kit studio",
     "chat:prod": "node test-client/serve-prod.mjs"
   },

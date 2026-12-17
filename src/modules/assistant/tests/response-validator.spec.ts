@@ -182,7 +182,8 @@ describe('ResponseValidatorService', () => {
       makeContext(),
     );
 
-    expect(result.sanitized.selected[0].reason).toBe('подходит под запрос');
+    // The safety promise is gone; the composition tells the dish apart instead of a neutral phrase.
+    expect(result.sanitized.selected[0].reason).toBe('в составе: курица');
     expect(result.sanitized.quick_replies).toEqual(['Показать сеты']);
   });
 });

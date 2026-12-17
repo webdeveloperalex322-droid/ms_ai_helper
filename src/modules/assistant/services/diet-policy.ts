@@ -1,5 +1,6 @@
 import type { AssistantResponse } from './assistant-orchestrator.service';
 import { IntentResult } from '../providers/llm.provider.interface';
+import { cardReason } from './allergy-policy';
 
 type Slots = IntentResult['slots'];
 
@@ -9,7 +10,10 @@ const DOCTOR = 'При беременности и кормлении рацио
 export function withDietNotice(
   response: AssistantResponse,
   slots: Slots,
-  { isAllergy }: { isAllergy: boolean },
+  {
+    isAllergy,
+    compositions,
+  }: { isAllergy: boolean; compositions?: ReadonlyMap<string, string | null> },
 ): AssistantResponse {
   if (!slots.diet) return response;
 
@@ -30,7 +34,11 @@ export function withDietNotice(
         : `${DOCTOR} По указанному составу ничего подходящего не нашёл, уточните варианты у ресторана.`,
       cards: response.cards.map((card) => ({
         ...card,
-        reason: 'в составе не указаны рыба, морепродукты и икра',
+        reason: cardReason(
+          card.product_id,
+          compositions,
+          'в составе не указаны рыба, морепродукты и икра',
+        ),
       })),
       quick_replies: [],
       need_clarification: false,
