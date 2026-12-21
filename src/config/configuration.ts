@@ -210,6 +210,9 @@ function booleanFromEnv(defaultValue: boolean) {
     });
 }
 
+/** Retail network used when DEFAULT_RN is unset; scripts without Nest config read it too. */
+export const DEFAULT_RN_FALLBACK = 'A79C5050-1EE7-11EB-9B6E-05B5FC40DF2A';
+
 const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3000),
@@ -247,7 +250,7 @@ const configSchema = z.object({
   EMBEDDING_PROVIDER: z.enum(['mock', 'openai']).default('mock'),
   EMBEDDING_MODEL: z.string().default('text-embedding-3-small'),
 
-  DEFAULT_RN: z.string().default('A79C5050-1EE7-11EB-9B6E-05B5FC40DF2A'),
+  DEFAULT_RN: z.string().default(DEFAULT_RN_FALLBACK),
   MAX_CANDIDATES_FOR_LLM: z.coerce.number().default(30),
   MAX_CARDS_IN_RESPONSE: z.coerce.number().default(5),
   LLM_TIMEOUT_MS: z.coerce.number().default(6000),

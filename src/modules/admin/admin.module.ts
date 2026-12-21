@@ -16,6 +16,7 @@ import { importJobsResource } from './resources/import-jobs.resource';
 import { citiesResource } from './resources/cities.resource';
 import { categoriesResource } from './resources/categories.resource';
 import { productAttributesResource } from './resources/product-attributes.resource';
+import { AdminDashboardService, sanitizeFilters } from './dashboard/dashboard.service';
 
 // Bypass TypeScript's import()->require() compilation for ESM-only packages
 const esmImport = new Function('modulePath', 'return import(modulePath)') as (
@@ -39,6 +40,7 @@ function safeEquals(a: string, b: string): boolean {
 
 @Module({
   imports: [CatalogImportModule],
+  providers: [AdminDashboardService],
 })
 export class AdminModule implements OnModuleInit {
   private readonly logger = new Logger(AdminModule.name);
@@ -50,6 +52,7 @@ export class AdminModule implements OnModuleInit {
     private readonly productImportService: ProductImportService,
     private readonly categoryImportService: CategoryImportService,
     private readonly attributeImportService: AttributeImportService,
+    private readonly dashboardService: AdminDashboardService,
   ) {}
 
   async onModuleInit() {
@@ -87,9 +90,20 @@ export class AdminModule implements OnModuleInit {
       path.resolve(process.cwd(), 'src/modules/admin/components/ingredients-show'),
     );
 
+    const dashboardComponent = componentLoader.add(
+      'Dashboard',
+      path.resolve(process.cwd(), 'src/modules/admin/components/dashboard'),
+    );
+
     const admin = new AdminJS({
       rootPath: '/admin',
       componentLoader,
+      // Home page: data metrics and update history (spec 023).
+      dashboard: {
+        component: dashboardComponent,
+        handler: async (request: { query?: Record<string, unknown> }) =>
+          this.dashboardService.getDashboard(sanitizeFilters(request?.query)),
+      },
       resources: [
         productsResource(db, {
           imagePreview: imagePreviewComponent,

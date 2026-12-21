@@ -37,6 +37,9 @@ import {
   SitePageImportService,
   type ImportReport,
 } from '../src/modules/site-knowledge/services/site-page-import.service';
+import { ImportJobService } from '../src/modules/catalog-import/services/import-job.service';
+import { runTrackedJob, JOB_TYPE_SITE_IMPORT } from '../src/modules/catalog-import/job-tracking';
+import { siteImportJobOutcome } from '../src/modules/site-knowledge/import-job';
 
 const envFile = process.env.NODE_ENV === 'test' ? '.env.test' : '.env';
 dotenv.config({ path: resolve(process.cwd(), envFile) });
@@ -116,7 +119,23 @@ async function main(): Promise<number> {
   console.log('');
 
   try {
-    const report = await importer.importSnapshot(snapshot, { force, dryRun });
+    const runImport = () => importer.importSnapshot(snapshot, { force, dryRun });
+    // A dry run writes nothing, so it leaves no trace in the update history either.
+    const report = dryRun
+      ? await runImport()
+      : await runTrackedJob(
+          new ImportJobService(db),
+          { jobType: JOB_TYPE_SITE_IMPORT, rn: snapshot.rn, br: snapshot.br },
+          runImport,
+          (r) =>
+            siteImportJobOutcome(r, {
+              snapshot: snapshotPath,
+              city: snapshot.city_slug ?? snapshot.site_url,
+              crawledAt: snapshot.crawled_at,
+              provider: provider.modelName(),
+              mode: force ? 'force' : 'incremental',
+            }),
+        );
     printReport(report);
     return report.failed > 0 || report.chunksFailed > 0 ? EXIT_PARTIAL : EXIT_OK;
   } finally {
