@@ -5,3 +5,5 @@ import AttributesShow from '../src/modules/admin/components/attributes-show'
 AdminJS.UserComponents.AttributesShow = AttributesShow
 import IngredientsShow from '../src/modules/admin/components/ingredients-show'
 AdminJS.UserComponents.IngredientsShow = IngredientsShow
+import Dashboard from '../src/modules/admin/components/dashboard'
+AdminJS.UserComponents.Dashboard = Dashboard

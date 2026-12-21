@@ -41,6 +41,10 @@ import {
   EXIT_PARTIAL_FAILURE,
   type ParsedBulkIndexOptions,
 } from '../src/modules/rag/bulk-index-options';
+import { ImportJobService } from '../src/modules/catalog-import/services/import-job.service';
+import { runTrackedJob, JOB_TYPE_RAG_INDEX } from '../src/modules/catalog-import/job-tracking';
+import { ragIndexJobOutcome } from '../src/modules/rag/bulk-index-job';
+import { DEFAULT_RN_FALLBACK } from '../src/config/configuration';
 
 const MAX_LISTED_FAILURES = 50;
 const PROGRESS_INTERVAL_MS = 2000;
@@ -190,11 +194,32 @@ async function main(): Promise<number> {
     printHeader(options, provider);
 
     const startedAt = Date.now();
-    const report = await indexer.run({
-      ...options,
-      onProgress: createProgressPrinter(startedAt),
-      signal: controller.signal,
-    });
+    const runIndexer = () =>
+      indexer.run({
+        ...options,
+        onProgress: createProgressPrinter(startedAt),
+        signal: controller.signal,
+      });
+
+    // A dry run writes nothing, so it leaves no trace in the update history either.
+    const report = options.dryRun
+      ? await runIndexer()
+      : await runTrackedJob(
+          new ImportJobService(db),
+          {
+            jobType: JOB_TYPE_RAG_INDEX,
+            rn: options.rn ?? process.env.DEFAULT_RN ?? DEFAULT_RN_FALLBACK,
+            br: options.br,
+            target: options.target,
+          },
+          runIndexer,
+          (r) =>
+            ragIndexJobOutcome(r, {
+              provider: provider.modelName(),
+              mode: options.force ? 'force' : 'incremental',
+              ...(options.limit ? { limit: options.limit } : {}),
+            }),
+        );
 
     if (report.total === 0) {
       console.error(

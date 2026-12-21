@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Главная админки: метрики и история обновлений</title>
+<meta name="claude:search" content="Макет главной страницы админ-панели AdminJS для каталога доставки суши. Показывает метрики загруженных данных: товары, города, категории, атрибуты, покрытие эмбеддингами, база знаний сайта, и историю запусков импорта с фильтрами. Светлый интерфейс в стиле AdminJS с боковым меню.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f7fb,#16171d);--card:light-dark(#fff,#1f2028);--ink:light-dark(#1c1c38,#e8e9f2);--mute:light-dark(#6c6c8a,#9a9bb3);
+--line:light-dark(#eeeeef,#2c2d38);--pri:#3040d6;--pri-soft:light-dark(#eef0fd,#252a55);
+--ok:#0f8a4f;--ok-soft:light-dark(#e3f5eb,#17352a);--bad:#c20012;--bad-soft:light-dark(#fde8ea,#3a1a1f);
+--warn:#a86400;--warn-soft:light-dark(#fff3dc,#3a2e14);--run:#3040d6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+a{color:var(--pri)}
+.app{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+aside{background:var(--card);border-right:1px solid var(--line);padding:20px 0}
+aside h1{font-size:18px;font-weight:700;margin:0 0 40px;padding:0 36px}
+.navl{font-size:12px;color:var(--ink);padding:0 36px;margin-bottom:12px}
+.grp{padding:8px 36px;font-size:14px;display:flex;gap:12px;align-items:center}
+.grp i{width:16px;height:16px;border:1.5px solid var(--mute);border-radius:50%;display:inline-block}
+.it{display:block;padding:8px 36px 8px 68px;font-size:14px;color:var(--ink);text-decoration:none}
+.it.on{background:var(--pri-soft);color:var(--pri);font-weight:500;border-left:3px solid var(--pri);padding-left:65px}
+.gap{height:14px}
+.top{height:62px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:0 20px;font-size:14px}
+.ava{width:36px;height:36px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font-weight:500}
+main{padding:28px 32px 48px;max-width:1400px}
+.head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+.head h2{font-size:32px;font-weight:300;margin:0;line-height:1.1}
+.head p{margin:6px 0 0;color:var(--mute)}
+.ctl{display:flex;gap:10px;flex-wrap:wrap}
+select,button{font:inherit;font-size:14px;height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:4px;padding:0 12px}
+button.p{background:var(--pri);color:#fff;border-color:var(--pri);cursor:pointer}
+select:focus-visible,button:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.alert{display:flex;gap:12px;align-items:flex-start;background:var(--bad-soft);border:1px solid color-mix(in srgb,var(--bad) 30%,transparent);color:var(--ink);padding:12px 16px;border-radius:4px;margin-bottom:20px;font-size:14px}
+.alert b{color:var(--bad)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin-bottom:24px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:16px 18px;box-shadow:0 1px 6px rgba(56,56,120,.06)}
+.k .l{font-size:13px;color:var(--mute)}
+.k .v{font-size:32px;font-weight:300;line-height:1.15;margin:4px 0}
+.k .s{font-size:13px;color:var(--mute)}
+.k .s b{font-weight:500}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px;display:flex}
+.bar span{display:block;height:100%}
+.up{color:var(--ok)}.dn{color:var(--bad)}.wn{color:var(--warn)}
+.row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-bottom:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 1px 6px rgba(56,56,120,.06)}
+.card>h3{font-size:16px;font-weight:500;margin:0;padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.card>h3 small{font-weight:400;color:var(--mute);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--mute);font-size:13px;padding:10px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;font-weight:500;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.t-success{background:var(--ok-soft);color:var(--ok)}
+.t-failed{background:var(--bad-soft);color:var(--bad)}
+.t-partial_failed{background:var(--warn-soft);color:var(--warn)}
+.t-running{background:var(--pri-soft);color:var(--run)}
+.fresh li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 20px;border-bottom:1px solid var(--line);list-style:none}
+.fresh{margin:0;padding:0}
+.fresh li:last-child{border-bottom:0}
+.fresh .w{font-size:13px;color:var(--mute)}
+.fresh .a{text-align:right;font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.chart{display:flex;align-items:flex-end;gap:6px;height:120px;padding:16px 20px 4px}
+.chart div{flex:1;display:flex;flex-direction:column-reverse;gap:2px;height:100%}
+.chart span{display:block;border-radius:2px 2px 0 0}
+.days{display:flex;gap:6px;padding:0 20px 12px;font-size:11px;color:var(--mute)}
+.days span{flex:1;text-align:center}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--mute);font-weight:400}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{height:34px;font-size:13px}
+.err{color:var(--bad);font-size:13px;margin-top:4px}
+.st{font-size:13px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:16px 0 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:14px 20px;margin-top:24px;font-size:14px}
+summary{cursor:pointer;font-weight:500}
+details li{margin:4px 0}
+code{font-size:13px;background:var(--pri-soft);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.new{display:inline-block;font-size:11px;background:var(--warn-soft);color:var(--warn);border-radius:3px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+@media(max-width:1000px){.row{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:780px){.app{grid-template-columns:minmax(0,1fr)}aside{display:none}main{padding:20px 16px 40px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 16px;padding-inline-start:calc(8em + 16px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tr{border-bottom:1px solid var(--line)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="app">
+<aside>
+  <h1>Sushi Master Admin</h1>
+  <div class="navl">NAVIGATION</div>
+  <a class="it on" href="#" style="margin-bottom:10px">Обзор</a>
+  <div class="grp"><i></i>Каталог</div><a class="it" href="#">Products</a><a class="it" href="#">City Products</a>
+  <div class="gap"></div><div class="grp"><i></i>Настройки</div><a class="it" href="#">Admin Rules</a>
+  <div class="gap"></div><div class="grp"><i></i>Подсказки</div><a class="it" href="#">Assistant Suggestions</a>
+  <div class="gap"></div><div class="grp"><i></i>Импорт</div><a class="it" href="#">Import Jobs</a>
+  <div class="gap"></div><div class="grp"><i></i>Справочники</div><a class="it" href="#">Cities</a><a class="it" href="#">Categories</a><a class="it" href="#">Product Attributes</a>
+</aside>
+<div>
+  <div class="top"><span>admin@al-developer.ru</span><span class="ava">A</span></div>
+  <main>
+    <div class="head">
+      <div>
+        <h2>Данные загружены, но 148 товаров в 2 городах без эмбеддингов</h2>
+        <p>Состояние на 21.12.2026, 09:14 · последний импорт товаров 3 часа назад</p>
+      </div>
+      <div class="ctl">
+        <select id="city" aria-label="Город">
+          <option>Все города (12)</option><option>Тюмень</option><option>Екатеринбург</option><option>Курган</option>
+        </select>
+        <select id="target" aria-label="Площадка"><option>WEB + APP</option><option>WEB</option><option>APP</option></select>
+        <button class="p" type="button">Обновить</button>
+      </div>
+    </div>
+
+    <div class="alert" role="status"><span>⚠</span><div><b>Последний импорт атрибутов завершился с ошибкой</b> 20.12.2026, 23:00 — <span>timeout после 30000 мс, venus API /attributes</span>. <a href="#history">Открыть в истории</a></div></div>
+
+    <section class="kpis" id="kpis"></section>
+
+    <div class="row">
+      <div class="card">
+        <h3>Данные по городам <small>город · br</small></h3>
+        <div class="scroll"><table class="stack" id="cities">
+          <thead><tr><th>Город</th><th class="n">Товаров</th><th class="n">Невалидных</th><th class="n">Нет в наличии</th><th class="n">RAG, %</th><th class="n">Страниц сайта</th><th>Последний импорт</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h3>Свежесть данных <small>когда обновлялось</small></h3>
+        <ul class="fresh" id="fresh"></ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:24px">
+      <h3>Запуски за 14 дней <span class="leg"><span><span class="dot" style="background:var(--ok)"></span>успешно</span><span><span class="dot" style="background:var(--warn)"></span>частично</span><span><span class="dot" style="background:var(--bad)"></span>ошибка</span></span></h3>
+      <div class="chart" id="chart"></div>
+      <div class="days" id="days"></div>
+    </div>
+
+    <div class="card" id="history">
+      <h3>История обновлений
+        <span class="filters">
+          <select id="fType" aria-label="Тип"><option value="">Все типы</option></select>
+          <select id="fStatus" aria-label="Статус"><option value="">Все статусы</option></select>
+        </span>
+      </h3>
+      <div class="scroll"><table class="stack" id="jobs">
+        <thead><tr><th>Начало</th><th>Тип</th><th>Город</th><th>Площадка</th><th>Статус</th><th class="n">Длительность</th><th>Результат</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div style="padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--mute)">
+        <span id="cnt"></span><a href="#">Все записи в Import Jobs →</a>
+      </div>
+    </div>
+
+    <p class="note">Цифры в макете примерные, для согласования вида.</p>
+
+    <details>
+      <summary>Откуда берутся цифры (для разработки)</summary>
+      <ul>
+        <li><b>Товары</b> — <code>products</code>: всего, <code>is_active</code>.</li>
+        <li><b>Позиции в городах</b> — <code>city_products</code>: <code>is_valid</code>, <code>is_available</code>, разрез по <code>br</code> и <code>target</code>.</li>
+        <li><b>Города</b> — <code>cities.is_active</code>; категории — <code>categories</code>; атрибуты — <code>product_attributes</code>.</li>
+        <li><b>RAG-покрытие</b> — доля активных товаров, у которых есть строки в <code>product_chunks</code> + <code>product_embeddings</code>.</li>
+        <li><b>База знаний сайта</b> — <code>site_pages</code> (активные), <code>site_page_chunks</code>, <code>site_page_embeddings</code>; свежесть — <code>max(fetched_at)</code>.</li>
+        <li><b>Подсказки</b> — <code>assistant_suggestions</code> (активные). <b>Запросы к ассистенту</b> — <code>ai_logs</code> за 24 ч, доля fallback.</li>
+        <li><b>История</b> — <code>import_jobs</code>: <code>job_type</code>, <code>status</code> (running / success / failed / partial_failed), <code>started_at</code>, <code>finished_at</code>, <code>stats</code>, <code>error</code>.</li>
+        <li><span class="new">доработка</span> Сейчас в <code>import_jobs</code> пишут только импорты товаров, городов, категорий и атрибутов. RAG-индексация (<code>rag:index-all</code>) и импорт страниц сайта (<code>site:import</code>) записей не создают. Строки этих типов в истории ниже показывают, как они будут выглядеть после доработки.</li>
+      </ul>
+    </details>
+  </main>
+</div>
+</div>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n.toLocaleString('ru-RU');
+
+const kpis=[
+  {l:'Товары',v:2184,s:'<b>2 041</b> активных · 143 скрыто',p:[[93,'var(--pri)']]},
+  {l:'Позиции в городах',v:18406,s:'<b class="dn">212</b> невалидных · <b class="wn">391</b> нет в наличии',p:[[96.7,'var(--ok)'],[1.2,'var(--bad)'],[2.1,'var(--warn)']]},
+  {l:'Города',v:12,s:'<b>11</b> активных · 1 отключён',p:[[92,'var(--pri)']]},
+  {l:'Категории',v:47,s:'<span class="up">+2</span> за последний импорт'},
+  {l:'Атрибуты товаров',v:3912,s:'<span class="dn">импорт с ошибкой</span> 20.12'},
+  {l:'RAG-покрытие товаров',v:'93,2 %',s:'<b>1 902</b> из 2 041 · 14 117 чанков',p:[[93.2,'var(--ok)']]},
+  {l:'База знаний сайта',v:86,s:'страниц в 9 городах · 1 244 чанка',p:[[75,'var(--pri)']]},
+  {l:'Запросы к ассистенту, 24 ч',v:1327,s:'fallback <b class="wn">6,8 %</b> · LLM timeout 1,1 %'},
+];
+document.getElementById('kpis').innerHTML=kpis.map(k=>`<div class="k"><div class="l">${k.l}</div><div class="v">${typeof k.v==='number'?fmt(k.v):k.v}</div><div class="s">${k.s}</div>${k.p?`<div class="bar">${k.p.map(([w,c])=>`<span style="width:${w}%;background:${c}"></span>`).join('')}</div>`:''}</div>`).join('');
+
+const cities=[
+  ['Тюмень',2310,12,41,99.6,14,'21.12, 06:02','success'],
+  ['Екатеринбург',2480,8,57,98.9,12,'21.12, 06:05','success'],
+  ['Курган',1620,96,30,74.1,9,'21.12, 06:09','partial_failed'],
+  ['Сургут',1704,4,22,99.1,8,'21.12, 06:11','success'],
+  ['Тобольск',1198,63,18,81.5,0,'20.12, 06:03','failed'],
+  ['Ханты-Мансийск',1287,2,19,100,7,'21.12, 06:14','success'],
+];
+const rc=v=>v>=95?'up':v>=85?'wn':'dn';
+document.querySelector('#cities tbody').innerHTML=cities.map(c=>`<tr><td>${esc(c[0])}</td><td class="n">${fmt(c[1])}</td><td class="n ${c[2]>50?'dn':''}">${c[2]}</td><td class="n">${c[3]}</td><td class="n ${rc(c[4])}">${c[4].toLocaleString('ru-RU')}</td><td class="n ${c[5]?'':'wn'}">${c[5]||'нет'}</td><td><span class="tag t-${c[7]}">${c[6]}</span></td></tr>`).join('')+`<tr><td colspan="7" class="st">и ещё 6 городов · <a href="#">все города</a></td></tr>`;
+
+const fresh=[
+  ['Товары и цены','product_import, все города','3 ч назад','ok'],
+  ['Города','city_import','1 день назад','ok'],
+  ['Категории','category_import','3 ч назад','ok'],
+  ['Атрибуты','attribute_import — ошибка','10 ч назад','bad'],
+  ['Эмбеддинги товаров','rag:index-all','2 дня назад','warn'],
+  ['Страницы сайта','site:import, 9 из 12 городов','8 дней назад','warn'],
+];
+const fc={ok:'var(--ok)',warn:'var(--warn)',bad:'var(--bad)'};
+document.getElementById('fresh').innerHTML=fresh.map(f=>`<li><span><span class="dot" style="background:${fc[f[3]]}"></span>${f[0]}</span><span class="a">${f[2]}</span><span class="w">${f[1]}</span></li>`).join('');
+
+const days=[[4,0,0],[4,0,0],[5,0,1],[4,0,0],[4,1,0],[4,0,0],[6,0,0],[4,0,0],[4,0,0],[3,1,0],[4,0,0],[5,0,0],[4,0,1],[3,1,0]];
+const mx=Math.max(...days.map(d=>d[0]+d[1]+d[2]));
+document.getElementById('chart').innerHTML=days.map(d=>`<div title="${d[0]} ok, ${d[1]} частично, ${d[2]} ошибок">${[[d[0],'var(--ok)'],[d[1],'var(--warn)'],[d[2],'var(--bad)']].map(([n,c])=>n?`<span style="height:${n/mx*100}%;background:${c}"></span>`:'').join('')}</div>`).join('');
+document.getElementById('days').innerHTML=days.map((_,i)=>`<span>${8+i}</span>`).join('');
+
+const T={product_import:'Товары',city_import:'Города',category_import:'Категории',attribute_import:'Атрибуты',rag_index:'RAG-индексация',site_import:'Страницы сайта'};
+const S={success:'Успешно',failed:'Ошибка',partial_failed:'Частично',running:'Выполняется'};
+const jobs=[
+  ['21.12.2026 09:10','product_import','Все (12)','WEB, APP','running','—',{t:'обработано 7 из 12 городов'}],
+  ['21.12.2026 06:00','product_import','Все (12)','WEB, APP','partial_failed','14 мин 06 с',{t:'imported 17 980 · errors 426',e:'Тобольск: HTTP 502 от venus API /products'}],
+  ['21.12.2026 05:30','category_import','Все (12)','—','success','48 с',{t:'imported 47 · новых 2'}],
+  ['20.12.2026 23:00','attribute_import','Все (12)','—','failed','30 с',{t:'imported 0',e:'timeout после 30000 мс, venus API /attributes'}],
+  ['20.12.2026 06:00','product_import','Все (12)','WEB, APP','success','12 мин 41 с',{t:'imported 18 377 · errors 0'}],
+  ['20.12.2026 03:00','city_import','—','—','success','6 с',{t:'imported 12 · cities 12'}],
+  ['19.12.2026 22:15','rag_index','Все (12)','—','success','21 мин 10 с',{t:'товаров 1 902 · чанков 14 117 · пропущено 139',n:1}],
+  ['13.12.2026 14:02','site_import','Тюмень','—','success','2 мин 33 с',{t:'страниц 14 · изменено 3 · чанков 212',n:1}],
+];
+const fT=document.getElementById('fType'),fS=document.getElementById('fStatus');
+fT.innerHTML+=Object.entries(T).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+fS.innerHTML+=Object.entries(S).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const draw=()=>{
+  const r=jobs.filter(j=>(!fT.value||j[1]===fT.value)&&(!fS.value||j[4]===fS.value));
+  document.querySelector('#jobs tbody').innerHTML=r.map(j=>`<tr><td style="white-space:nowrap">${j[0]}</td><td>${T[j[1]]}${j[6].n?'<span class="new">доработка</span>':''}</td><td>${esc(j[2])}</td><td>${j[3]}</td><td><span class="tag t-${j[4]}">${S[j[4]]}</span></td><td class="n" style="white-space:nowrap">${j[5]}</td><td><span class="st">${esc(j[6].t)}</span>${j[6].e?`<div class="err">${esc(j[6].e)}</div>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="st">Нет запусков по фильтру</td></tr>';
+  document.getElementById('cnt').textContent=`Показано ${r.length} из 214 запусков`;
+};
+fT.addEventListener('change',draw);fS.addEventListener('change',draw);draw();
+}
+</script>
+</body>
+</html>
