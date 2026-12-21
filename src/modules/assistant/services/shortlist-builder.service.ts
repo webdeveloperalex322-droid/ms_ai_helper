@@ -121,6 +121,10 @@ export class ShortlistBuilderService {
         tags: (c.product.tags as string[]) ?? [],
         category_id: c.product.categoryId ?? undefined,
         calories: parseFloat(String(c.product.calories)) || undefined,
+        protein: toFigure(c.product.protein),
+        fat: toFigure(c.product.fat),
+        carbs: toFigure(c.product.carbs),
+        weight: parseFloat(String(c.product.weight)) || undefined,
       })),
       categoryLabel: resolved?.labels[0],
     };
@@ -138,4 +142,11 @@ export class ShortlistBuilderService {
 
     return parts.join(' ') || 'роллы суши';
   }
+}
+
+/** Numeric column → number; 0 counts (a dish can have no fat), null and junk do not. */
+function toFigure(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const n = parseFloat(String(value));
+  return Number.isFinite(n) ? n : undefined;
 }

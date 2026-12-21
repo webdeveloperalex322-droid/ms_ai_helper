@@ -103,9 +103,12 @@ export function polishReasons<T extends CardForReason>(cards: T[]): T[] {
   });
 }
 
-/** Drops an opening greeting and writes prices with the rouble sign. */
+// The model sometimes quotes the candidate number it was given: "Том Ям (n=6)".
+const CANDIDATE_NUMBER = /\s*\(\s*n\s*=\s*\d+\s*\)/gi;
+
+/** Drops an opening greeting and candidate numbers, writes prices with the rouble sign. */
 export function polishText(text: string): string {
-  const withoutGreeting = text.replace(GREETING, '');
+  const withoutGreeting = text.replace(GREETING, '').replace(CANDIDATE_NUMBER, '');
   return capitalize(rublesSign(withoutGreeting || text).trim());
 }
 

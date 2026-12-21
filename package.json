@@ -68,6 +68,8 @@
     "rag:index-all": "tsx scripts/rag-index-all.ts",
     "site:crawl": "tsx scripts/site-crawl.ts",
     "site:import": "tsx scripts/site-import.ts",
+    "nutrition:extract": "tsx scripts/nutrition-extract.ts",
+    "nutrition:import": "tsx scripts/nutrition-import.ts",
     "dialogs:run": "tsx scripts/dialogs-run.ts",
     "db:studio": "drizzle-kit studio",
     "chat:prod": "node test-client/serve-prod.mjs"
@@ -118,6 +120,7 @@
     "eslint": "^9.17.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-prettier": "^5.2.1",
+    "pdfjs-dist": "^4.10.38",
     "prettier": "^3.4.2",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",

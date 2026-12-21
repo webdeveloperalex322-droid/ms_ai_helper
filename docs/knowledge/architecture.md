@@ -37,6 +37,8 @@ Choosing a service suggestion enters the pipeline below with `intent: info_quest
      `score = semanticScore*0.35 + keywordScore*0.2 + slotMatch*0.25 + 0.1` (availability), capped at 1.
      `slotMatch`: category match +20; each preferred-ingredient match +15 (cap 40); non-spicy when `spicy=false` +10.
 
+   - **Nutrition question** (ADR-033): calories / macros / weight / composition of a dish (`isNutritionQuestion`, not for `calories_max` / `sort=calories` picking or allergy) → `NutritionReferenceService.lookup()` for the first 5 candidates (named dishes first), figures attached as `candidate.nutrition`; after validation `checkNutritionNumbers` (stranger number → `nutritionTemplate`, `validation_status = nutrition_guard`), then `withNutritionNotice` adds the document date or «по карточке товара» and an `open_url` to the PDF; on LLM timeout the template replaces the fallback text. Logged in `ai_logs.llm_response.nutrition`. [nutrition-question.ts](../../src/modules/assistant/services/nutrition-question.ts)
+
 3. **LLM rerank** — `LLMProvider.rerankAndAnswer()` wrapped in `Promise.race` against `LLM_TIMEOUT_MS` (default 6000). `max_cards` = `MAX_CARDS_IN_RESPONSE` (default 5). Timeout/error → `forLLMTimeout(shortlist)` fallback.
    - `assistant-orchestrator.service.ts:148-179`
 

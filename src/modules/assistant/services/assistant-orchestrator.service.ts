@@ -1,4 +1,4 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
 import {
@@ -23,11 +23,40 @@ import {
   SuggestionAnswerCacheService,
   type SuggestionCacheKey,
 } from './suggestion-answer-cache.service';
-import { LLM_PROVIDER_TOKEN, LLMProvider, IntentResult } from '../providers/llm.provider.interface';
+import {
+  LLM_PROVIDER_TOKEN,
+  LLMProvider,
+  IntentResult,
+  type CandidateNutrition,
+  type ProductCandidate,
+} from '../providers/llm.provider.interface';
+import {
+  NutritionReferenceService,
+  type NutritionDocumentInfo,
+  type NutritionMatch,
+} from '../../nutrition/services/nutrition-reference.service';
+import {
+  checkNutritionNumbers,
+  isCaloriePicking,
+  isNutritionQuestion,
+  nutritionTargets,
+  nutritionTemplate,
+  toCandidateNutrition,
+  withNutritionNotice,
+} from './nutrition-question';
 import { eq, and, count } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 
 const DEFAULT_SUPPORT_PHONE = '8 (800) 707-55-50';
+
+/** Figures looked up for a nutrition question (spec 024). */
+interface NutritionContext {
+  doc: NutritionDocumentInfo | null;
+  /** In lookup order: dishes the guest named first. */
+  targets: ProductCandidate[];
+  matches: NutritionMatch[];
+  byId: Map<string, CandidateNutrition>;
+}
 
 export interface AssistantRequest {
   requestId?: string;
@@ -90,6 +119,7 @@ export class AssistantOrchestratorService {
     private readonly config: ConfigService,
     private readonly infoAnswer: InfoAnswerService,
     private readonly answerCache: SuggestionAnswerCacheService,
+    @Optional() private readonly nutrition?: NutritionReferenceService,
   ) {}
 
   async handle(request: AssistantRequest): Promise<AssistantResponse> {
@@ -310,6 +340,23 @@ export class AssistantOrchestratorService {
       }
 
       const shortlistIds = shortlist.map((c) => c.product_id);
+      const phone = this.config.get<string>('SUPPORT_PHONE') ?? DEFAULT_SUPPORT_PHONE;
+
+      // 3a. Calories, macros, weight or composition of a dish: figures come from the network's
+      // reference document, then the product card (spec 024). Picking light dishes stays on the
+      // catalogue (FR-013) and allergy wording stays untouched (FR-011).
+      const nutrition =
+        !isAllergy && !slots.calories_max && slots.sort !== 'calories'
+          ? await this.lookupNutrition(request, intentResult, shortlist)
+          : null;
+      const candidates = nutrition
+        ? shortlist.map((c) => {
+            const figures = nutrition.byId.get(c.product_id);
+            return figures ? { ...c, nutrition: figures } : c;
+          })
+        : shortlist;
+      const nutritionLog = (guard: boolean) =>
+        nutrition ? { llmResponse: { nutrition: this.nutritionLog(nutrition, guard) } } : {};
 
       // 4. LLM rerank
       let llmResult;
@@ -321,7 +368,7 @@ export class AssistantOrchestratorService {
           this.llmProvider.rerankAndAnswer({
             user_request: request.userMessage ?? retrievalQuery ?? '',
             constraints: intentResult.slots,
-            candidates: shortlist,
+            candidates,
             max_cards: maxCards,
           }),
           new Promise<never>((_, reject) =>
@@ -330,9 +377,15 @@ export class AssistantOrchestratorService {
         ]);
       } catch (err) {
         this.logger.warn(`LLM failed: ${err}. Using fallback.`);
-        const answer = withNotices(
-          this.buildResponse(requestId, this.fallback.forLLMTimeout(shortlist)),
-        );
+        const built = this.buildResponse(requestId, this.fallback.forLLMTimeout(shortlist));
+        const answer = nutrition
+          ? this.withNutrition(
+              { ...built, reply_text: this.nutritionText(nutrition, [], phone) },
+              nutrition,
+              [],
+              phone,
+            )
+          : withNotices(built);
         await this.logRequest(
           requestId,
           request,
@@ -343,6 +396,7 @@ export class AssistantOrchestratorService {
           Date.now() - start,
           true,
           answer.reply_text,
+          nutritionLog(false),
         );
         return answer;
       }
@@ -385,15 +439,26 @@ export class AssistantOrchestratorService {
         request.target,
       );
 
-      const answer = withNotices({
+      // FR-007: a figure the model was not given means the template answers instead.
+      const guard =
+        !!nutrition &&
+        !checkNutritionNumbers(sanitized.reply_text, [...nutrition.byId.values()]);
+      const replyText = guard
+        ? this.nutritionText(nutrition!, selectedIds, phone)
+        : sanitized.reply_text;
+
+      const composed = withNotices({
         request_id: requestId,
-        reply_text: sanitized.reply_text,
+        reply_text: replyText,
         cards,
         quick_replies: sanitized.quick_replies ?? [],
         actions: cards.length ? showProducts(cards) : [],
         need_clarification: sanitized.need_clarification ?? false,
         clarification_question: sanitized.clarification_question ?? null,
       });
+      const answer = nutrition
+        ? this.withNutrition(composed, nutrition, selectedIds, phone)
+        : composed;
 
       // 7. Log
       await this.logRequest(
@@ -402,12 +467,14 @@ export class AssistantOrchestratorService {
         intentResult,
         shortlistIds,
         selectedIds,
-        validationResult.valid ? 'valid' : 'partially_valid',
+        guard ? 'nutrition_guard' : validationResult.valid ? 'valid' : 'partially_valid',
         Date.now() - start,
         false,
         answer.reply_text,
+        nutritionLog(guard),
       );
-      if (answer.cards.length) await remember(answer);
+      // Reference figures change with an import: such answers are not cached.
+      if (answer.cards.length && !nutrition) await remember(answer);
 
       return answer;
     } catch (err) {
@@ -426,6 +493,87 @@ export class AssistantOrchestratorService {
       ).catch(() => {});
       return this.buildResponse(requestId, resp);
     }
+  }
+
+  /** Null when the question is not about nutrition or the reference service is absent. */
+  private async lookupNutrition(
+    request: AssistantRequest,
+    intentResult: IntentResult,
+    shortlist: ProductCandidate[],
+  ): Promise<NutritionContext | null> {
+    if (!this.nutrition) return null;
+    const question = request.userMessage ?? '';
+    if (!isNutritionQuestion(question, intentResult.intent)) return null;
+    const mentions = intentResult.slots.product_mentions ?? [];
+    if (isCaloriePicking(question) && !mentions.length) return null;
+
+    const targets = nutritionTargets(shortlist, intentResult.slots.product_mentions);
+    const [doc, matches] = await Promise.all([
+      this.nutrition.document(request.rn),
+      this.nutrition.lookup({
+        rn: request.rn,
+        br: request.br,
+        question,
+        candidates: targets.map((c) => ({
+          product_id: c.product_id,
+          name: c.name,
+          kcal: c.calories,
+          protein: c.protein,
+          fat: c.fat,
+          carbs: c.carbs,
+          weight: c.weight,
+        })),
+      }),
+    ]);
+
+    const byId = new Map<string, CandidateNutrition>();
+    for (const match of matches) {
+      const figures = toCandidateNutrition(match, question);
+      if (figures) byId.set(match.productId, figures);
+    }
+    return { doc, targets, matches, byId };
+  }
+
+  /** Matches the answer speaks about: selected dishes that were looked up, else all of them. */
+  private relevantMatches(ctx: NutritionContext, selectedIds: string[]): NutritionMatch[] {
+    const selected = ctx.matches.filter((m) => selectedIds.includes(m.productId));
+    return selected.length ? selected : ctx.matches;
+  }
+
+  /** Deterministic text for a late model or a failed number check. */
+  private nutritionText(ctx: NutritionContext, selectedIds: string[], phone: string): string {
+    const order = this.relevantMatches(ctx, selectedIds).map((m) => m.productId);
+    const entries = order
+      .map((id) => ctx.targets.find((c) => c.product_id === id))
+      .filter((c): c is ProductCandidate => !!c)
+      .map((c) => ({ name: c.name, nutrition: ctx.byId.get(c.product_id) }));
+    return nutritionTemplate(entries, phone);
+  }
+
+  private withNutrition(
+    answer: AssistantResponse,
+    ctx: NutritionContext,
+    selectedIds: string[],
+    phone: string,
+  ): AssistantResponse {
+    return withNutritionNotice(answer, {
+      matches: this.relevantMatches(ctx, selectedIds),
+      doc: ctx.doc,
+      phone,
+    });
+  }
+
+  private nutritionLog(ctx: NutritionContext, guard: boolean) {
+    return {
+      document_id: ctx.doc?.id ?? null,
+      document_date: ctx.doc?.date ?? null,
+      items: ctx.matches.map((m) => ({
+        product_id: m.productId,
+        source: m.source,
+        item_ids: m.items.map((i) => i.id),
+      })),
+      guard,
+    };
   }
 
   private async handleInfoQuestion(

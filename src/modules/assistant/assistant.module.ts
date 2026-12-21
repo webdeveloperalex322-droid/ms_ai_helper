@@ -15,9 +15,10 @@ import { RagModule } from '../rag/rag.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
 import { SiteKnowledgeModule } from '../site-knowledge/site-knowledge.module';
+import { NutritionModule } from '../nutrition/nutrition.module';
 
 @Module({
-  imports: [RagModule, CatalogModule, AnalyticsModule, SiteKnowledgeModule],
+  imports: [RagModule, CatalogModule, AnalyticsModule, SiteKnowledgeModule, NutritionModule],
   controllers: [AssistantController],
   providers: [
     {

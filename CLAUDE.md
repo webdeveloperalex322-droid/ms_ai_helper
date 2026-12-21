@@ -29,6 +29,12 @@ pnpm site:import data/site-pages/<city>.json [--force] [--dry-run]
                                       # load snapshot into site_pages + chunks + embeddings;
                                       # without it service questions (delivery/payment/bonuses)
                                       # fall back to the old "products only" refusal
+pnpm nutrition:extract data/nutrition/<file>.pdf --out data/nutrition/<date>.json [--date --from-url]
+                                      # parse the network's «Калорийность и состав» PDF into
+                                      # data/nutrition/<date>.json (exit 3 if >5% rows skipped)
+pnpm nutrition:import data/nutrition/<date>.json [--rn --br --aliases --force --dry-run]
+                                      # replace the active nutrition reference of the network;
+                                      # prints matched / unmatched catalogue products
 pnpm dialogs:run --key <client key> --questions data/dialogs/questions.txt --out data/dialogs/<date>.md
                                       # ask the API a question list, save full answers as markdown
                                       # (--url, --br, --delay; 6.5 s pause: 10 questions/min per key)
@@ -80,6 +86,10 @@ Embeddings follow the same mock/openai swap via `EMBEDDING_PROVIDER` in the RAG 
 ### Service questions (`info_question`)
 
 Questions about delivery, payment, bonuses, promotions, restaurant addresses/hours, the company or legal terms are routed **before** the shortlist to `InfoAnswerService` (`modules/assistant/services/info-answer.service.ts`): hybrid search over `site_page_chunks` of the city (`modules/site-knowledge/`) → `LLMProvider.answerFromKnowledge()` grounded on the passages → reply with an `open_url` action to the source page, `cards: []`. Empty knowledge base → the old unsupported-intent fallback; LLM timeout → excerpt of the best passage. Knowledge comes from `pnpm site:crawl` + `pnpm site:import` (snapshot in `data/site-pages/`), see spec `011-site-info-knowledge`.
+
+### Nutrition questions (calories, macros, composition of a dish)
+
+Answered on the product path, not the info branch: after the shortlist, `NutritionReferenceService` matches the first 5 candidates to the network's reference document (`modules/nutrition/`, tables `nutrition_documents` / `nutrition_items`, loaded by `pnpm nutrition:extract` + `pnpm nutrition:import`) and attaches `candidate.nutrition`. Code, not the model, appends the document date or «по карточке товара» and the `open_url` to the PDF; a number the model invents → deterministic template (`nutrition_guard`). Picking light dishes (`calories_max`, `sort=calories`) and allergy questions stay on the catalogue. See spec `024-nutrition-reference`, ADR-033.
 
 ### Other modules
 

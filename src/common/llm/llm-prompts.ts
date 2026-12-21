@@ -1,4 +1,5 @@
 import {
+  CandidateNutrition,
   IntentParseInput,
   KnowledgeAnswerInput,
   KnowledgePassageInput,
@@ -102,6 +103,23 @@ ${COMPACT_JSON}
   ];
 }
 
+/** Rules for a question about calories, macros, weight or composition (spec 024). */
+const NUTRITION_RULES = `
+У некоторых блюд есть nutrition — пищевая ценность. Если гость спросил о калорийности, БЖУ, массе
+или составе:
+- Цифры и состав называй только из nutrition. Не бери их из ingredients и не придумывай.
+- kcal, p (белки), f (жиры), c (углеводы) — на 100 г. На порцию пересчитывай только по weight и
+  пиши «примерно, в расчёте на порцию N г».
+- Если у блюда несколько вариантов (размер, «в сет»), назови тот, о котором спросили, или
+  перечисли варианты.
+- source=catalog значит, что состав неизвестен: не называй состав полным и не перечисляй его.
+- О составе: перечисли основные ингредиенты из composition. На вопрос об ингредиенте ответь «да»
+  или «нет» и скажи, в какой части блюда он есть. Не добавляй ингредиентов, которых нет в
+  composition. Если composition_complete=false, отсутствие ингредиента не доказано: так и скажи.
+- Если у названного блюда nutrition нет, скажи, что данных о его пищевой ценности нет.
+- Не пиши дату и источник данных: их добавят отдельно.
+`;
+
 export function buildRerankMessages(input: RerankerInput) {
   const maxCards = input.max_cards ?? 5;
   // Given calories, the model quotes them in every answer, so they are sent only when asked for.
@@ -109,8 +127,13 @@ export function buildRerankMessages(input: RerankerInput) {
     input.constraints.sort === 'calories' ||
     input.constraints.calories_max ||
     /калор|ккал|кбжу/i.test(input.user_request);
+  const withNutrition = input.candidates.some((c) => c.nutrition);
   const candidateLines = input.candidates.map((c, index) =>
-    formatCandidate(withCalories ? c : { ...c, calories: undefined }, index + 1),
+    formatCandidate(
+      // Two sources of figures never meet: with `nutrition` the catalogue calories stay out (FR-006).
+      c.nutrition || !withCalories ? { ...c, calories: undefined } : c,
+      index + 1,
+    ),
   );
 
   const system = `Ты помощник по подбору товаров из меню доставки суши.
@@ -133,6 +156,7 @@ export function buildRerankMessages(input: RerankerInput) {
 - Гость не знает, как ты устроен: не упоминай кандидатов, список, переданные данные и ограничения.
   Вместо этого говори «в меню».
 ${TONE}
+${withNutrition ? NUTRITION_RULES : ''}
 reason — до 6 слов: чем это блюдо отличается от других выбранных (главный ингредиент, соус,
 способ приготовления, размер). У каждого блюда свой reason. Не повторяй название, цену и слова
 запроса гостя: если просили «без рыбы», не пиши «без рыбы» на каждой карточке.
@@ -230,5 +254,23 @@ function formatCandidate(candidate: ProductCandidate, n: number): string {
   if (candidate.allergens?.length) parts.push(`allergens=${candidate.allergens.join(', ')}`);
   if (candidate.tags?.length) parts.push(`tags=${candidate.tags.join(', ')}`);
   if (candidate.calories) parts.push(`calories=${candidate.calories}`);
+  if (candidate.nutrition) parts.push(formatNutrition(candidate.nutrition));
   return `- ${parts.join('; ')}`;
+}
+
+function formatNutrition(nutrition: CandidateNutrition): string {
+  const variants = nutrition.variants.map((v) => {
+    const figures = [
+      v.label ? `вариант ${v.label}` : null,
+      `kcal=${v.kcal}`,
+      v.protein !== undefined ? `p=${v.protein}` : null,
+      v.fat !== undefined ? `f=${v.fat}` : null,
+      v.carbs !== undefined ? `c=${v.carbs}` : null,
+      v.net_weight_g ? `weight=${v.net_weight_g} г` : null,
+      v.composition ? `composition=${v.composition}` : null,
+      v.composition && v.composition_complete === false ? 'composition_complete=false' : null,
+    ];
+    return figures.filter(Boolean).join(', ');
+  });
+  return `nutrition(source=${nutrition.source}): ${variants.join(' | ')}`;
 }
