@@ -25,3 +25,7 @@
 ## 5. Тесты
 
 `pnpm vitest run src/modules/nutrition src/modules/admin`
+
+## Выкладка 2026-12-21
+
+Деплой через push в `main` (`7150a0c`). Проверка на проде через nginx (HTTPS): PDF без таблицы → 400 «не найдена таблица», справочник не изменился, в истории `failed`; PDF 17.01.2024 → 200 за 1,0 с, 248 позиций, каталог 282: точно 70, похоже 4, без пары 208 (запрет пары «Мой любимый Одинцово нью» перенесён), `stats.source = "admin"`, `imported_at` в UTC верный. Страница `/admin/resources/nutrition_documents/actions/import` → 200.
