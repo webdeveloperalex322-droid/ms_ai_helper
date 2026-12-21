@@ -17,3 +17,4 @@ export * from './site-pages';
 export * from './site-page-chunks';
 export * from './site-page-embeddings';
 export * from './suggestion-answer-cache';
+export * from './nutrition';

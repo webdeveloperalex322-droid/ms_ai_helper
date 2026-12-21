@@ -3,6 +3,7 @@ import type { ImportJobService } from './services/import-job.service';
 /** Job types written by the CLI scripts (catalog imports write their own types). */
 export const JOB_TYPE_RAG_INDEX = 'rag_index';
 export const JOB_TYPE_SITE_IMPORT = 'site_import';
+export const JOB_TYPE_NUTRITION_IMPORT = 'nutrition_import';
 
 export interface JobOutcome {
   status: 'success' | 'partial_failed' | 'failed';

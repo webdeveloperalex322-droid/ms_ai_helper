@@ -8,6 +8,7 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   attribute_import: 'Атрибуты',
   rag_index: 'RAG-индексация',
   site_import: 'Страницы сайта',
+  nutrition_import: 'Справочник КБЖУ',
 };
 
 /** A successful run older than this many days is shown as stale. */
@@ -18,6 +19,8 @@ const FRESH_DAYS: Record<string, number> = {
   attribute_import: 7,
   rag_index: 7,
   site_import: 30,
+  // The network publishes the document rarely; a year without a reload is worth a look.
+  nutrition_import: 365,
 };
 
 /** A `running` row older than this is almost certainly a killed process. */

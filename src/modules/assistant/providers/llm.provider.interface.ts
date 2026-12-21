@@ -49,6 +49,36 @@ export interface ProductCandidate {
   category_id?: string;
   /** kcal per 100 g, as the catalogue reports it. */
   calories?: number;
+  /** Catalogue figures per 100 g and portion weight in grams (spec 024). */
+  protein?: number;
+  fat?: number;
+  carbs?: number;
+  weight?: number;
+  /**
+   * Figures for a nutrition question, from the reference document or the
+   * product card. When set, the prompt shows them instead of `calories`.
+   */
+  nutrition?: CandidateNutrition;
+}
+
+/** One size or serving of a dish; figures per 100 g. */
+export interface NutritionVariant {
+  /** "30 см", "в сет" */
+  label?: string;
+  kcal: number;
+  protein?: number;
+  fat?: number;
+  carbs?: number;
+  net_weight_g?: number;
+  /** Reference only, at most 600 characters. */
+  composition?: string;
+  /** False when the source document cut the composition. */
+  composition_complete?: boolean;
+}
+
+export interface CandidateNutrition {
+  source: 'reference' | 'catalog';
+  variants: NutritionVariant[];
 }
 
 export interface RerankerInput {

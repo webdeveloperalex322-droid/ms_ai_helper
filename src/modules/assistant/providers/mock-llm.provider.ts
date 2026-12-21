@@ -8,6 +8,7 @@ import {
   KnowledgeAnswerInput,
   KnowledgeAnswerResult,
 } from './llm.provider.interface';
+import { nutritionTemplate } from '../services/nutrition-question';
 
 /** Questions about a specific order or the account stay unsupported: there is no personal data in the knowledge base. */
 const ORDER_ACCOUNT_KEYWORDS = [
@@ -80,7 +81,11 @@ export class MockLLMProvider implements LLMProvider {
       reason: this.generateReason(c, input.constraints),
     }));
 
-    const reply = this.generateReply(selected.length, input.constraints);
+    // Offline stand-in for a nutrition question: the figures of the first dish that has them.
+    const withFigures = input.candidates.find((c) => c.nutrition);
+    const reply = withFigures
+      ? nutritionTemplate([withFigures], '', 1)
+      : this.generateReply(selected.length, input.constraints);
 
     return {
       selected,
