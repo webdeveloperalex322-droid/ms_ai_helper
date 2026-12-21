@@ -67,6 +67,8 @@ select user_message, llm_response->'nutrition' from ai_logs order by created_at 
 
 ## 6. Прод
 
+С 025 справочник загружает администратор: «Настройки → Справочник КБЖУ → Импортировать». Ниже — ручной путь, если админка недоступна.
+
 В образе нет `dist/scripts` и `tsx`, поэтому импорт идёт через runner [scripts/nutrition-import.prod.cjs](../../scripts/nutrition-import.prod.cjs), который подключает собранные `dist/src` сервисы. Миграция `0011` применяется при выкладке. Порядок:
 
 ```bash

@@ -17,6 +17,10 @@ import { citiesResource } from './resources/cities.resource';
 import { categoriesResource } from './resources/categories.resource';
 import { productAttributesResource } from './resources/product-attributes.resource';
 import { AdminDashboardService, sanitizeFilters } from './dashboard/dashboard.service';
+import { NutritionModule } from '../nutrition/nutrition.module';
+import { NutritionPdfImportService } from '../nutrition/services/nutrition-pdf-import.service';
+import { nutritionDocumentsResource } from './resources/nutrition-documents.resource';
+import { registerNutritionImportRoute } from './nutrition-import.route';
 
 // Bypass TypeScript's import()->require() compilation for ESM-only packages
 const esmImport = new Function('modulePath', 'return import(modulePath)') as (
@@ -39,7 +43,7 @@ function safeEquals(a: string, b: string): boolean {
 }
 
 @Module({
-  imports: [CatalogImportModule],
+  imports: [CatalogImportModule, NutritionModule],
   providers: [AdminDashboardService],
 })
 export class AdminModule implements OnModuleInit {
@@ -53,6 +57,7 @@ export class AdminModule implements OnModuleInit {
     private readonly categoryImportService: CategoryImportService,
     private readonly attributeImportService: AttributeImportService,
     private readonly dashboardService: AdminDashboardService,
+    private readonly nutritionPdfImport: NutritionPdfImportService,
   ) {}
 
   async onModuleInit() {
@@ -95,6 +100,11 @@ export class AdminModule implements OnModuleInit {
       path.resolve(process.cwd(), 'src/modules/admin/components/dashboard'),
     );
 
+    const nutritionImportComponent = componentLoader.add(
+      'NutritionImport',
+      path.resolve(process.cwd(), 'src/modules/admin/components/nutrition-import'),
+    );
+
     const admin = new AdminJS({
       rootPath: '/admin',
       componentLoader,
@@ -124,7 +134,20 @@ export class AdminModule implements OnModuleInit {
         citiesResource(db),
         categoriesResource(db),
         productAttributesResource(db),
+        nutritionDocumentsResource(db, this.nutritionPdfImport, defaultRn, {
+          nutritionImport: nutritionImportComponent,
+        }),
       ],
+      // Only the new resource gets a Russian name; the others keep their table names.
+      locale: {
+        language: 'en',
+        translations: {
+          en: {
+            labels: { nutrition_documents: 'Справочник КБЖУ' },
+            actions: { import: 'Импортировать' },
+          },
+        },
+      },
       branding: {
         companyName: 'Sushi Master Admin',
         logo: false,
@@ -182,6 +205,15 @@ export class AdminModule implements OnModuleInit {
         // it — which is exactly what the login handler does.
         saveUninitialized: false,
       },
+    );
+
+    // Nutrition PDF upload (spec 025): after the router, so the AdminJS session and
+    // its login redirect for /admin/* already apply to this route.
+    registerNutritionImportRoute(
+      fastify,
+      admin.options.rootPath,
+      { service: this.nutritionPdfImport, rn: defaultRn },
+      (message) => this.logger.warn(message),
     );
 
     this.logger.log('AdminJS panel mounted at /admin');

@@ -35,6 +35,8 @@ pnpm nutrition:extract data/nutrition/<file>.pdf --out data/nutrition/<date>.jso
 pnpm nutrition:import data/nutrition/<date>.json [--rn --br --aliases --force --dry-run]
                                       # replace the active nutrition reference of the network;
                                       # prints matched / unmatched catalogue products
+                                      # (admins do the same in AdminJS: Настройки → Справочник КБЖУ
+                                      # → Импортировать, POST /admin/api/nutrition/import, spec 025)
 pnpm dialogs:run --key <client key> --questions data/dialogs/questions.txt --out data/dialogs/<date>.md
                                       # ask the API a question list, save full answers as markdown
                                       # (--url, --br, --delay; 6.5 s pause: 10 questions/min per key)

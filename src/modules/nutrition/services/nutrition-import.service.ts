@@ -171,6 +171,9 @@ export class NutritionImportService {
           itemsCount: prepared.length,
           aliases,
           isActive: true,
+          // Set here, not by defaultNow(): Postgres would write its local time into a
+          // timestamp without zone, and drizzle reads it back as UTC (spec 025).
+          importedAt: new Date(),
         })
         .returning({ id: nutritionDocuments.id });
       for (let i = 0; i < prepared.length; i += INSERT_BATCH) {
