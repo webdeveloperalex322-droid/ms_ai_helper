@@ -33,6 +33,7 @@ Reference of calories, macros, net weight and composition from the network's con
 - **Extraction**: `pdf/pdf-text-source.ts` (pdfjs-dist, text with coordinates), `pdf/nutrition-table-parser.ts` (column layout from headers, rows anchored on the protein column, names and compositions split by dynamic programming, page title as section) → snapshot `data/nutrition/<date>.json` ([snapshot.ts](../../src/modules/nutrition/snapshot.ts)).
 - **Matching**: `name-normalizer.ts` (СМ/РФ, «в сет», «N см», category prefixes, city marks) + `nutrition-matcher.ts` (alias → exact → fuzzy word overlap ≥ 0.75, own city mark preferred, size variants kept).
 - **Services**: `NutritionImportService` (atomic replace of the active document, skip by file hash, match report), `NutritionReferenceService` (in-memory index per `rn`, version re-checked every 60 s, never throws; exported to `assistant`).
+- **Admin upload**: `NutritionPdfImportService` (checks, one run at a time, aliases carried over, `force` replace, detailed `import_jobs.stats`); PDF → snapshot in `pdf/pdf-snapshot.ts`, shared with the CLI.
 - **CLI**: `pnpm nutrition:extract <pdf> [--from-url]`, `pnpm nutrition:import <json> [--rn --br --aliases --force --dry-run]`; tracked in `import_jobs` as `nutrition_import`.
 - **Tables**: `nutrition_documents` (one active per `rn`), `nutrition_items`.
 - Entry: [nutrition.module.ts](../../src/modules/nutrition/nutrition.module.ts)
@@ -72,6 +73,8 @@ Admin-tunable rules: banned phrases, priority products, other config the pipelin
 ### `admin/`
 
 AdminJS admin panel (spec `002-adminjs-admin-panel`) — CRUD over entities, category section, import triggers.
+
+- **Справочник КБЖУ** (spec `025-admin-nutrition-import`, ADR-034): resource `nutrition_documents` in «Настройки», read-only, action `import` with the custom page `components/nutrition-import.tsx`. The PDF goes as a raw body to `POST /admin/api/nutrition/import` ([nutrition-import.route.ts](../../src/modules/admin/nutrition-import.route.ts)), handled by `NutritionPdfImportService`.
 
 - Entry: [admin.module.ts](../../src/modules/admin/admin.module.ts)
 

@@ -8,7 +8,6 @@
  *
  * Needs pdfjs-dist (dev dependency); touches no database. Spec 024.
  */
-import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { basename, resolve } from 'path';
 import {
@@ -20,12 +19,8 @@ import {
   formatExtractHelp,
   parseExtractArgs,
 } from '../src/modules/nutrition/cli-options';
-import { loadPdfTextItems } from '../src/modules/nutrition/pdf/pdf-text-source';
-import { parseNutritionTable } from '../src/modules/nutrition/pdf/nutrition-table-parser';
-import {
-  NUTRITION_SNAPSHOT_VERSION,
-  writeNutritionSnapshot,
-} from '../src/modules/nutrition/snapshot';
+import { buildSnapshotFromPdf } from '../src/modules/nutrition/pdf/pdf-snapshot';
+import { writeNutritionSnapshot } from '../src/modules/nutrition/snapshot';
 
 const YANDEX_PUBLIC_API = 'https://cloud-api.yandex.net/v1/disk/public/resources';
 
@@ -71,25 +66,20 @@ async function main(): Promise<number> {
     return EXIT_ERROR;
   }
 
-  const hash = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-  const table = parseNutritionTable(await loadPdfTextItems(bytes));
+  const { snapshot, pages, sections } = await buildSnapshotFromPdf(bytes, {
+    title,
+    date,
+    sourceUrl: opts.sourceUrl,
+  });
+  const hash = snapshot.file_hash;
+  const table = { ...snapshot, pages, sections };
   if (table.items.length === 0) {
     console.error('Error: no table rows found (header "Наименование | Белки | …" not recognised)');
     return EXIT_ERROR;
   }
 
   const out = resolve(process.cwd(), opts.out);
-  await writeNutritionSnapshot(out, {
-    version: NUTRITION_SNAPSHOT_VERSION,
-    title,
-    source_url: opts.sourceUrl,
-    document_date: date,
-    file_hash: hash,
-    extracted_at: new Date().toISOString(),
-    items: table.items,
-    skipped: table.skipped,
-    suspicious: table.suspicious,
-  });
+  await writeNutritionSnapshot(out, snapshot);
 
   console.log('Nutrition extract');
   console.log(`  file:  ${title}  (${table.pages} pages, ${hash.slice(0, 19)}…)`);

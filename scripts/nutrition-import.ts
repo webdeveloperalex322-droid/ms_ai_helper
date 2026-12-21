@@ -147,7 +147,9 @@ async function main(): Promise<number> {
           run,
           (r) =>
             nutritionImportJobOutcome(r, {
+              source: 'cli',
               snapshot: opts.snapshotPath,
+              parsed: snapshot,
               documentDate: snapshot.document_date,
             }),
         );
