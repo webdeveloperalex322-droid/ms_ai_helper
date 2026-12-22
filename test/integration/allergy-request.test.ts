@@ -8,7 +8,7 @@ const CLAIM = 'Мы подобрали для вас безопасные рол
 
 function build(
   slots: Record<string, any>,
-  opts: { llmFails?: boolean; candidates?: Record<string, any>[] } = {},
+  opts: { llmFails?: boolean; candidates?: Record<string, any>[]; selected?: any[] } = {},
 ) {
   const rowsFor = async (table: unknown) => {
     if (table === cities) return [{ isActive: true }];
@@ -43,7 +43,7 @@ function build(
     confidence: 0.9,
   };
   const llmResult = {
-    selected: [{ product_id: 'p1', reason: 'безопасно при аллергии' }],
+    selected: opts.selected ?? [{ product_id: 'p1', reason: 'безопасно при аллергии' }],
     reply_text: CLAIM,
     quick_replies: ['Безопасные сеты'],
   };
@@ -168,6 +168,15 @@ describe('gluten requests (spec 026)', () => {
     const response = await ask('сет без глютена');
 
     expect(response.reply_text).toContain('Соевый соус, который кладут в комплект');
+  });
+
+  it('keeps the filtered dishes when the model picks none', async () => {
+    const { ask } = build(gluten, { selected: [] });
+
+    const response = await ask('Есть что-нибудь без глютена?');
+
+    expect(response.cards.map((c) => c.product_id)).toEqual(['p1']);
+    expect(response.reply_text).toContain('не гарантия');
   });
 
   it('says nothing about soy sauce when none is packed', async () => {
