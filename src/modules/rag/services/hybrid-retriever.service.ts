@@ -7,6 +7,7 @@ import {
   CatalogFilters,
   ProductWithCityData,
 } from '../../catalog/services/catalog.service';
+import { needsReference } from '../../catalog/ingredient-exclusions';
 
 export interface RetrievalQuery {
   query: string;
@@ -128,10 +129,13 @@ export class HybridRetrieverService {
 
     // The search takes the top hits of the whole menu, so a small category can be missing from
     // them entirely. Its products are known exactly: append the ones the search did not rank.
-    // The same goes for the few dishes that fit a diet or a wish about heat.
-    const { categoryIds, categoryNames, categorySlugs, diet, spicy } = input.filters ?? {};
+    // The same goes for the few dishes that fit a diet or a wish about heat, and for gluten or
+    // soy sauce: the vector of "без глютена" points nowhere in particular (spec 026, FR-010).
+    const { categoryIds, categoryNames, categorySlugs, diet, spicy, excludedIngredients } =
+      input.filters ?? {};
     if (
       diet ||
+      needsReference(excludedIngredients) ||
       spicy != null ||
       categoryIds?.length ||
       categoryNames?.length ||

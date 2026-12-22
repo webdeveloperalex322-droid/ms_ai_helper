@@ -97,3 +97,36 @@ it('IntentSlotParserService flags an allergy the model did not', async () => {
 
   expect(result.slots).toEqual({ excluded_ingredients: ['рыба'], allergy_risk: true });
 });
+
+describe('gluten (spec 026)', () => {
+  it.each<[string, string[]]>([
+    ['Есть что-нибудь без глютена?', ['глютен']],
+    ['Есть что-нибудь без глютена и без соевого соуса?', ['глютен', 'соевый соус']],
+    ['Посоветуй безглютеновые роллы', ['глютен']],
+    ['У меня целиакия, что можно заказать?', ['глютен']],
+    ['непереносимость глютена, какие сеты подойдут?', ['глютен']],
+    ['аллергия на глютен', ['глютен']],
+    ['Хочу gluten free суши', ['глютен']],
+    ['Какие блюда глютен-фри?', ['глютен']],
+    ['не ем глютен', ['глютен']],
+    ['без глютена и без рыбы', ['глютен', 'рыба']],
+  ])('%s', (message, expected) => {
+    expect(extractExclusions(message)).toEqual(expected);
+  });
+
+  it('leaves a gluten that is allowed alone', () => {
+    expect(extractExclusions('глютен мне можно, хочу темпуру')).toEqual([]);
+  });
+
+  it('IntentSlotParserService treats gluten as an allergy', async () => {
+    const service = new IntentSlotParserService(
+      { parseIntent: vi.fn().mockResolvedValue({ intent: 'unsupported', slots: {} }) } as any,
+      { listOptions: vi.fn().mockResolvedValue([]) } as any,
+    );
+
+    const result = await service.parse('У меня целиакия', { rn: 'rn', target: 'WEB' });
+
+    expect(result.intent).toBe('product_recommendation');
+    expect(result.slots).toMatchObject({ excluded_ingredients: ['глютен'], allergy_risk: true });
+  });
+});

@@ -243,4 +243,16 @@ describe('HybridRetrieverService — whole-menu requests', () => {
 
     expect(results.map((r) => r.product.id)).toEqual(['p9']);
   });
+
+  it('adds every dish without gluten, not only the search hits (spec 026)', async () => {
+    const { service, catalogService } = makeService();
+    catalogService.findByCity.mockResolvedValue([makeProduct({ id: 'p9' })]);
+
+    const results = await service.retrieve({
+      ...input,
+      filters: { excludedIngredients: ['глютен'] },
+    });
+
+    expect(results.map((r) => r.product.id)).toEqual(['p9']);
+  });
 });

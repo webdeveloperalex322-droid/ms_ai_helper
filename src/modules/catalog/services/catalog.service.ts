@@ -1,4 +1,4 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
 import {
   products,
@@ -13,11 +13,13 @@ import {
   buildCompositionIndex,
   componentsOf,
   hasCompositeEntry,
+  needsReference,
   violatesDiet,
   violatesExclusions,
   type Diet,
 } from '../ingredient-exclusions';
 import { isSpicy, mayBeSpicy } from '../spiciness';
+import { NutritionReferenceService } from '../../nutrition/services/nutrition-reference.service';
 
 export type { Diet };
 export type CatalogSort = 'price' | 'calories';
@@ -88,7 +90,10 @@ function sortProducts(list: ProductWithCityData[], sort: CatalogSort): ProductWi
 
 @Injectable()
 export class CatalogService {
-  constructor(@Inject(DATABASE_TOKEN) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DATABASE_TOKEN) private readonly db: DrizzleDB,
+    @Optional() private readonly nutrition?: NutritionReferenceService,
+  ) {}
 
   async findByCity(
     rn: string,
@@ -168,8 +173,13 @@ export class CatalogService {
     // exact compare let a shrimp roll through a "no fish" filter and found
     // nothing for a "crab" preference (spec 012, checked on Tyumen 2026-10-02).
     if (filters.excludedIngredients?.length) {
+      // Gluten and soy sauce also read the nutrition reference composition (spec 026).
+      const withReference = needsReference(filters.excludedIngredients);
+      if (withReference) results = await this.attachReference(rn, br, results);
       // A set names its rolls, not what is inside them, so their compositions are looked up.
-      const index = results.some(hasCompositeEntry) ? await this.loadCompositions(rn) : undefined;
+      const index = results.some(hasCompositeEntry)
+        ? await this.loadCompositions(rn, withReference ? br : undefined)
+        : undefined;
       results = results.filter(
         (p) =>
           !violatesExclusions(p, filters.excludedIngredients!, index, { allergy: filters.allergy }),
@@ -218,7 +228,8 @@ export class CatalogService {
     return results;
   }
 
-  private async loadCompositions(rn: string) {
+  /** `br` given: the rolls also carry their reference compositions (spec 026). */
+  private async loadCompositions(rn: string, br?: string) {
     const rows = await this.db
       .select({
         name: products.name,
@@ -227,7 +238,25 @@ export class CatalogService {
       })
       .from(products)
       .where(eq(products.rn, rn));
-    return buildCompositionIndex(rows);
+    return buildCompositionIndex(
+      br === undefined ? rows : await this.attachReference(rn, br, rows),
+    );
+  }
+
+  /** Never throws: without the reference service or document the products stay as they are. */
+  private async attachReference<T extends { name: string }>(
+    rn: string,
+    br: string,
+    rows: T[],
+  ): Promise<Array<T & { reference: { text: string; complete: boolean } | null }>> {
+    const found = this.nutrition
+      ? await this.nutrition.compositions(
+          rn,
+          br,
+          rows.map((r) => r.name),
+        )
+      : new Map<string, { text: string; complete: boolean }>();
+    return rows.map((r) => ({ ...r, reference: found.get(r.name) ?? null }));
   }
 
   async findById(

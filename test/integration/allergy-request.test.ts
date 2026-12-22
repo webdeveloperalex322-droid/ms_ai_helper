@@ -6,7 +6,10 @@ import { cities, cityProducts } from '@/database/schema';
 const CANDIDATE = { product_id: 'p1', name: 'Ролл Куритос', price: 269, currency: 'RUB' };
 const CLAIM = 'Мы подобрали для вас безопасные роллы без рыбы.';
 
-function build(slots: Record<string, any>, opts: { llmFails?: boolean } = {}) {
+function build(
+  slots: Record<string, any>,
+  opts: { llmFails?: boolean; candidates?: Record<string, any>[] } = {},
+) {
   const rowsFor = async (table: unknown) => {
     if (table === cities) return [{ isActive: true }];
     if (table === cityProducts) {
@@ -45,7 +48,7 @@ function build(slots: Record<string, any>, opts: { llmFails?: boolean } = {}) {
     quick_replies: ['Безопасные сеты'],
   };
   const shortlistBuilder = {
-    buildWithContext: vi.fn(async () => ({ candidates: [CANDIDATE] })),
+    buildWithContext: vi.fn(async () => ({ candidates: opts.candidates ?? [CANDIDATE] })),
   };
   const orchestrator = new AssistantOrchestratorService(
     db as any,
@@ -117,5 +120,61 @@ describe('allergy requests', () => {
     const response = await ask('ролл без лука');
 
     expect(response.reply_text).toBe(CLAIM);
+  });
+});
+
+describe('gluten requests (spec 026)', () => {
+  const gluten = { excluded_ingredients: ['глютен'], allergy_risk: true };
+
+  it('answers with the allergy wording even without the word "аллергия"', async () => {
+    const { ask } = build(gluten);
+
+    const response = await ask('Есть что-нибудь без глютена?');
+
+    expect(response.cards).toHaveLength(1);
+    expect(response.reply_text).toContain('глютен');
+    expect(response.reply_text).toContain('не гарантия');
+    expect(response.reply_text).toContain('ресторан');
+    expect(JSON.stringify(response)).not.toMatch(/безопасн/i);
+  });
+
+  it('picks dishes for a gluten intolerance instead of refusing', async () => {
+    const { ask, shortlistBuilder } = build(gluten);
+
+    const response = await ask('непереносимость глютена, что посоветуете?');
+
+    expect(shortlistBuilder.buildWithContext).toHaveBeenCalled();
+    expect(response.cards).toHaveLength(1);
+  });
+
+  it('never suggests dropping the limits when nothing fits', async () => {
+    const { ask } = build(gluten, { candidates: [] });
+
+    const response = await ask('роллы без глютена до 100 рублей');
+
+    expect(response.cards).toEqual([]);
+    expect(response.reply_text).not.toMatch(/снять ограничения/);
+    expect(response.reply_text).toContain('ресторан');
+    expect(response.quick_replies).toEqual([]);
+  });
+
+  it('tells about the soy sauce packed with a set', async () => {
+    const set = {
+      ...CANDIDATE,
+      ingredients: ['Ролл Филадельфия (8 шт.).\nСоус соевый(35г) - 2шт'],
+    };
+    const { ask } = build(gluten, { candidates: [set] });
+
+    const response = await ask('сет без глютена');
+
+    expect(response.reply_text).toContain('Соевый соус, который кладут в комплект');
+  });
+
+  it('says nothing about soy sauce when none is packed', async () => {
+    const { ask } = build(gluten);
+
+    const response = await ask('без глютена');
+
+    expect(response.reply_text).not.toContain('Соевый соус');
   });
 });

@@ -6,6 +6,7 @@ import {
 } from '../../catalog/services/category-resolver.service';
 import { applyGuestRequest, isComplaint } from './guest-request';
 import { extractExclusions, mentionsAllergy, mergeExclusions } from './message-exclusions';
+import { excludesGluten } from '../../catalog/ingredient-exclusions';
 
 const MAX_KNOWN_CATEGORIES = 40;
 
@@ -43,11 +44,15 @@ export class IntentSlotParserService {
     });
 
     const slots = mergeExclusions(result.slots, extractExclusions(message));
-    // The model does not always flag an allergy, and the stricter filter depends on it.
-    const withAllergy = mentionsAllergy(message) ? { ...slots, allergy_risk: true } : slots;
+    // The model does not always flag an allergy, and the stricter filter depends on it. Gluten is
+    // treated as one even unnamed: coeliac disease reacts to traces (spec 026, FR-002).
+    const gluten = excludesGluten(slots.excluded_ingredients);
+    const withAllergy =
+      mentionsAllergy(message) || gluten ? { ...slots, allergy_risk: true } : slots;
     const requested = applyGuestRequest(withAllergy, message);
     // "Я беременна, что мне можно?" is about the menu, even if the model saw no dish in it.
-    const isAboutMenu = result.intent === 'unsupported' && (requested.diet || requested.sort);
+    const isAboutMenu =
+      result.intent === 'unsupported' && (requested.diet || requested.sort || gluten);
     return {
       ...result,
       intent: isAboutMenu ? 'product_recommendation' : result.intent,

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildCompositionIndex,
   hasCompositeEntry,
+  hasSoyPacket,
   isRecognisedExclusion,
   violatesDiet,
   violatesExclusions,
@@ -172,5 +173,165 @@ describe('violatesDiet', () => {
     const set = product('Сет', ['Ролл Чикен барбекю (8 шт)']);
     expect(violatesDiet(set, 'vegetarian', index)).toBe(true);
     expect(violatesDiet(set, 'pregnancy', index)).toBe(false);
+  });
+});
+
+describe('violatesExclusions — gluten (spec 026)', () => {
+  const withReference = (
+    name: string,
+    ingredients: string[] | null,
+    text: string,
+    complete = true,
+  ) => ({ ...product(name, ingredients), reference: { text, complete } });
+
+  const PHILADELPHIA =
+    'Рис заправл.(рис, сушиза (уксус Мицукан, сахар, соль)), лосось, сыр сливочный (творог, ' +
+    'загуститель (Е1422), стабилизаторы камедь рожкового дерева и гуаровая камедь), водоросли нори';
+
+  it.each(['без глютена', 'глютен', 'безглютеновое', 'целиакия', 'пшеницы'])(
+    '"%s" is a dictionary concept',
+    (term) => expect(isRecognisedExclusion(term)).toBe(true),
+  );
+
+  it('finds wheat starch hidden in the surimi of the reference', () => {
+    const roll = withReference(
+      'Ролл Калифорния в кунжуте',
+      ['краб-микс', 'огурец', 'рис', 'нори'],
+      'Рис, крабовые палочки (сурими (фарш рыбный; вода; крахмал пшеничный; сахар)), огурцы',
+    );
+    expect(violatesExclusions(roll, ['глютен'])).toBe(true);
+  });
+
+  it('keeps a dish whose reference has "камедь рожкового дерева" and no gluten', () => {
+    const roll = withReference(
+      'Ролл Филадельфия классика',
+      ['лосось', 'крем чиз', 'рис', 'нори'],
+      PHILADELPHIA,
+    );
+    expect(violatesExclusions(roll, ['глютен'])).toBe(false);
+  });
+
+  it.each([
+    'Рис, курица (пш.мука, соль), огурец',
+    'Соус унаги (вода, сахар, соус соевый (вода, соя, пшеница, соль))',
+    'Майонез, соевый соус, имбирь',
+    'Сухари панировочные, креветка',
+    'Белок пшеничный (глютен), рис',
+  ])('a reference marker excludes the dish: %s', (text) => {
+    expect(violatesExclusions(withReference('Ролл', ['рис'], text), ['глютен'])).toBe(true);
+  });
+
+  it('does not take "манго" for "манка" or "пшено" in words that only resemble markers', () => {
+    expect(violatesExclusions(product('Ролл', ['манго', 'рис', 'нори']), ['глютен'])).toBe(false);
+  });
+
+  it.each([
+    'темпурный кляр',
+    'панировочные сухари',
+    'Креветки панко',
+    'тесто.',
+    'лапша рамен',
+    'тортилья',
+    'унаги соус',
+    'яки соус',
+    'соус вок',
+    'барбекю соус',
+    'водоросли чука',
+    'краб-микс',
+    'наггетсы куриные 100 гр',
+    'бульон мисо.',
+    'Шаурма-боул.',
+  ])('a catalogue carrier excludes the dish: %s', (ingredient) => {
+    expect(violatesExclusions(product('Блюдо', ['рис', ingredient]), ['глютен'])).toBe(true);
+  });
+
+  it('the catalogue still wins over a clean reference', () => {
+    const roll = withReference(
+      'Ролл Филадельфия темпура',
+      ['лосось', 'темпурный кляр'],
+      PHILADELPHIA,
+    );
+    expect(violatesExclusions(roll, ['глютен'])).toBe(true);
+  });
+
+  it.each(['спайси соус', 'монако соус', 'японский соус', 'соус гамадари', 'соус неаполитанский'])(
+    '%s excludes the dish without a complete reference only',
+    (sauce) => {
+      const ingredients = ['курица', sauce, 'рис'];
+      expect(violatesExclusions(product('Ролл', ingredients), ['глютен'])).toBe(true);
+      expect(violatesExclusions(withReference('Ролл', ingredients, PHILADELPHIA), ['глютен'])).toBe(
+        false,
+      );
+      expect(
+        violatesExclusions(withReference('Ролл', ingredients, PHILADELPHIA, false), ['глютен']),
+      ).toBe(true);
+    },
+  );
+
+  it('without a reference, any sauce and a "Фирменный десерт" count as undisclosed', () => {
+    expect(violatesExclusions(product('Чизкейк ваниль', ['Фирменный десерт']), ['глютен'])).toBe(
+      true,
+    );
+    expect(
+      violatesExclusions(
+        product('Соус Сладкий чили', ['Соус Тайский Сладкий чили - прозрачный соус']),
+        ['глютен'],
+      ),
+    ).toBe(true);
+    expect(
+      violatesExclusions(product('Ролл', ['курица', 'укропный соус', 'рис']), ['глютен']),
+    ).toBe(true);
+  });
+
+  it('rejects an unknown composition, and a cut reference proves nothing', () => {
+    expect(violatesExclusions(product('Ролл', null), ['глютен'])).toBe(true);
+    expect(violatesExclusions(withReference('Ролл', null, 'рис, лосось', false), ['глютен'])).toBe(
+      true,
+    );
+    expect(violatesExclusions(withReference('Ролл', null, 'рис, лосось'), ['глютен'])).toBe(false);
+  });
+
+  it('judges a set by its rolls, with their reference compositions', () => {
+    const index = buildCompositionIndex([
+      withReference('Ролл Филадельфия классика', ['лосось', 'рис'], PHILADELPHIA),
+      withReference('Ролл Калифорния', ['огурец', 'рис'], 'сурими (крахмал пшеничный), огурец'),
+    ]);
+    const clean = product('Сет', ['Ролл Филадельфия классика (8 шт.)']);
+    const mixed = product('Сет', ['Ролл Филадельфия классика (8 шт.)', 'Ролл Калифорния (8 шт.)']);
+    expect(violatesExclusions(clean, ['глютен'], index)).toBe(false);
+    expect(violatesExclusions(mixed, ['глютен'], index)).toBe(true);
+  });
+
+  it('works together with other exclusions', () => {
+    const roll = withReference('Ролл Филадельфия классика', ['лосось', 'рис'], PHILADELPHIA);
+    const veggie = withReference(
+      'Мини ролл с огурцом',
+      ['огурец', 'рис', 'нори'],
+      'рис, огурцы, нори',
+    );
+    expect(violatesExclusions(roll, ['глютен', 'рыба'])).toBe(true);
+    expect(violatesExclusions(veggie, ['глютен', 'рыба'])).toBe(false);
+  });
+});
+
+describe('violatesExclusions — soy sauce (spec 026)', () => {
+  const index = buildCompositionIndex([
+    product('Ролл Филадельфия классика', ['лосось', 'крем чиз', 'рис', 'нори']),
+  ]);
+
+  it('packed soy sauce does not exclude a set, soy sauce in the recipe does', () => {
+    const set = product('Сет', ['Ролл Филадельфия классика (8 шт.).\nСоус соевый(35г) - 2шт']);
+    expect(violatesExclusions(set, ['глютен'], index)).toBe(false);
+    expect(violatesExclusions(set, ['соевого соуса'], index)).toBe(false);
+    expect(hasSoyPacket(set.ingredients)).toBe(true);
+
+    const unagi = product('Ролл', ['угорь', 'унаги соус', 'рис']);
+    expect(violatesExclusions(unagi, ['соевого соуса'])).toBe(true);
+    expect(hasSoyPacket(unagi.ingredients)).toBe(false);
+  });
+
+  it('the soy sauce product itself is excluded', () => {
+    expect(violatesExclusions(product('Соус соевый', ['соус соевый']), ['глютен'])).toBe(true);
+    expect(violatesExclusions(product('Соус соевый', ['соус соевый']), ['сои'])).toBe(true);
   });
 });
