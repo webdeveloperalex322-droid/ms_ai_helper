@@ -15,6 +15,7 @@ import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
 import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
 import { withDietNotice } from './diet-policy';
+import { excludesGluten, hasSoyPacket } from '../../catalog/ingredient-exclusions';
 import { shortComposition } from './answer-polish';
 import { complaintReply } from './guest-request';
 import { InfoAnswerService } from './info-answer.service';
@@ -313,18 +314,24 @@ export class AssistantOrchestratorService {
       const compositions = new Map(
         shortlist.map((c) => [c.product_id, shortComposition(c.ingredients)] as const),
       );
+      const soyPackets = new Set(
+        shortlist.filter((c) => hasSoyPacket(c.ingredients)).map((c) => c.product_id),
+      );
       const withNotices = (answer: AssistantResponse) =>
-        withDietNotice(isAllergy ? withAllergyNotice(answer, slots, compositions) : answer, slots, {
-          isAllergy,
-          compositions,
-        });
+        withDietNotice(
+          isAllergy ? withAllergyNotice(answer, slots, compositions, soyPackets) : answer,
+          slots,
+          { isAllergy, compositions },
+        );
 
       if (shortlist.length === 0) {
         const resp = request.suggestionId
           ? this.fallback.forSuggestionEmpty(fallbackPayload)
           : this.fallback.forEmptyResult(intentResult.slots, categoryLabel);
         const built = this.buildResponse(requestId, resp);
-        const answer = slots.diet && !isAllergy ? withNotices(built) : built;
+        // Gluten: never "снять ограничения", only the allergy wording (spec 026, FR-011).
+        const gluten = isAllergy && excludesGluten(slots.excluded_ingredients);
+        const answer = (slots.diet && !isAllergy) || gluten ? withNotices(built) : built;
         await this.logRequest(
           requestId,
           request,
@@ -441,8 +448,7 @@ export class AssistantOrchestratorService {
 
       // FR-007: a figure the model was not given means the template answers instead.
       const guard =
-        !!nutrition &&
-        !checkNutritionNumbers(sanitized.reply_text, [...nutrition.byId.values()]);
+        !!nutrition && !checkNutritionNumbers(sanitized.reply_text, [...nutrition.byId.values()]);
       const replyText = guard
         ? this.nutritionText(nutrition!, selectedIds, phone)
         : sanitized.reply_text;

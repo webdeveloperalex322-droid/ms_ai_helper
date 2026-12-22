@@ -1,5 +1,5 @@
 import { IntentResult } from '../providers/llm.provider.interface';
-import { exclusionConcepts } from '../../catalog/ingredient-exclusions';
+import { exclusionConcepts, GLUTEN_CONCEPT } from '../../catalog/ingredient-exclusions';
 
 type Slots = IntentResult['slots'];
 
@@ -10,6 +10,7 @@ type Slots = IntentResult['slots'];
  */
 
 const ALLERGY = /аллерг|непереносим/;
+const GLUTEN_FREE = /безглютен|глютен\s*-?\s*фри|gluten[\s-]*free|целиаки/;
 const ALLERGY_DENIED = /(^|[^а-я])(нет|нету|без)\s+(никакой\s+)?(аллерг|непереносим)/;
 
 const REFUSAL =
@@ -51,6 +52,8 @@ function listedPhrases(text: string, trigger: RegExp): string[] {
 export function extractExclusions(message: string): string[] {
   const text = normalise(message);
   const found = listedPhrases(text, REFUSAL).flatMap(exclusionConcepts);
+  // No "без" to read the exclusion from: "безглютеновые роллы", "у меня целиакия" (spec 026).
+  if (GLUTEN_FREE.test(text)) found.push(GLUTEN_CONCEPT);
 
   if (mentionsAllergy(message)) {
     // An allergen outside the dictionary is kept as written: the allergy policy must see it.

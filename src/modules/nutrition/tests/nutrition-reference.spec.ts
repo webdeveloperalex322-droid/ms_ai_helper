@@ -133,6 +133,36 @@ describe('NutritionReferenceService', () => {
     expect(svc.loads).toBe(2);
   });
 
+  describe('compositions (spec 026)', () => {
+    it('returns the composition of matched dishes only', async () => {
+      const svc = new TestReference();
+      const m = await svc.compositions('rn', null, ['Ролл Филадельфия сяке', 'Палочки для суши']);
+      expect([...m.keys()]).toEqual(['Ролл Филадельфия сяке']);
+      expect(m.get('Ролл Филадельфия сяке')).toEqual({ text: 'рис, лосось', complete: true });
+    });
+
+    it('leaves out a set row: it lists rolls, not ingredients', async () => {
+      const svc = new TestReference();
+      svc.items = [
+        item('Сет Любимый', 230, { section: 'Локальные сеты', composition: 'Филадельфия' }),
+      ];
+      expect((await svc.compositions('rn', null, ['Сет Любимый'])).size).toBe(0);
+    });
+
+    it('marks a cut composition as incomplete', async () => {
+      const svc = new TestReference();
+      svc.items = [item('Филадельфия сяке', 211, { compositionComplete: false })];
+      const m = await svc.compositions('rn', null, ['Филадельфия сяке']);
+      expect(m.get('Филадельфия сяке')?.complete).toBe(false);
+    });
+
+    it('never throws: a database error gives an empty map', async () => {
+      const svc = new TestReference();
+      svc.failing = true;
+      expect((await svc.compositions('rn', null, ['Филадельфия сяке'])).size).toBe(0);
+    });
+  });
+
   it('never throws: a database error falls back to the catalogue', async () => {
     const svc = new TestReference();
     svc.failing = true;

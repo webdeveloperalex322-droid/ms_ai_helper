@@ -56,6 +56,16 @@ export interface NutritionMatch {
   catalog: CatalogFigures | null;
 }
 
+/** Composition of a dish from the reference document, for exclusion checks (spec 026). */
+export interface ReferenceComposition {
+  text: string;
+  /** False when the PDF cut it: a marker found counts, a marker missing proves nothing. */
+  complete: boolean;
+}
+
+/** Sections whose "composition" names the dishes of a set, not their ingredients. */
+const DISH_LIST_SECTION = /^(сеты|локальные сеты|мастер комбо|ланчи)$/i;
+
 interface CacheEntry {
   documentId: string | null;
   checkedAt: number;
@@ -121,6 +131,38 @@ export class NutritionReferenceService {
       const items = pieces ? m.items.map((i) => ({ ...i, netWeightG: null })) : m.items;
       return { productId: c.product_id, source: 'reference', method: m.method, items, catalog };
     });
+  }
+
+  /**
+   * Reference compositions for an exclusion check (spec 026, research R6), keyed by the
+   * product name given. A set row lists its rolls instead of ingredients, so it is left out:
+   * the rolls are checked one by one. Never throws: on failure the map is empty.
+   */
+  async compositions(
+    rn: string,
+    br: string | null | undefined,
+    names: string[],
+  ): Promise<Map<string, ReferenceComposition>> {
+    const out = new Map<string, ReferenceComposition>();
+    try {
+      const entry = await this.entry(rn);
+      if (!entry.matcher) return out;
+      const cityName = br ? await this.cityName(rn, br) : null;
+
+      for (const name of new Set(names)) {
+        const { method, items } = entry.matcher.match(name, { cityName });
+        const rows = items.filter((i) => !DISH_LIST_SECTION.test(i.section.trim()));
+        if (method === 'none' || !rows.length || rows.length < items.length) continue;
+        out.set(name, {
+          text: rows.map((r) => r.composition).join('; '),
+          complete: rows.every((r) => r.compositionComplete && r.composition.trim() !== ''),
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Reference compositions unavailable: ${err}`);
+      out.clear();
+    }
+    return out;
   }
 
   private async entry(rn: string): Promise<CacheEntry> {
