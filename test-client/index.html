@@ -25,13 +25,16 @@
     padding: 10px 16px; cursor: pointer; user-select: none;
   }
   .settings-head h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .settings-head:hover { background: var(--panel2); }
   .settings-head .status { font-size: 12px; color: var(--muted); }
+  .settings-head .chev { display: inline-block; width: 14px; color: var(--muted); transition: transform .2s; }
+  header.collapsed .settings-head .chev { transform: rotate(-90deg); }
   .settings-body {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px;
+    display: grid; grid-template-columns: 1fr 1fr 140px; gap: 10px 16px;
     padding: 0 16px 14px; max-height: 500px; overflow: hidden;
     transition: max-height .2s, padding .2s;
   }
-  .settings-body.collapsed { max-height: 0; padding-top: 0; padding-bottom: 0; }
+  header.collapsed .settings-body { max-height: 0; padding-top: 0; padding-bottom: 0; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field.full { grid-column: 1 / -1; }
   .field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -40,6 +43,8 @@
     border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
   }
   .field input:focus, .field select:focus { outline: none; border-color: var(--accent); }
+  .field input.manual { margin-top: 4px; }
+  .field .hint { font-size: 11px; color: var(--muted); min-height: 13px; }
 
   /* Chat */
   main { flex: 1; overflow-y: auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 14px; }
@@ -103,7 +108,7 @@
 <body>
   <header>
     <div class="settings-head" id="settingsToggle">
-      <h1>🍣 AI Assistant — тестовый чат</h1>
+      <h1><span class="chev">▾</span> 🍣 AI Assistant — тестовый чат</h1>
       <span class="status" id="settingsStatus"></span>
     </div>
     <div class="settings-body" id="settingsBody">
@@ -115,13 +120,16 @@
         <label for="apiKey">X-API-Key — клиентский ключ доступа</label>
         <input id="apiKey" type="text" placeholder="dev-client-key-change-in-prod" />
       </div>
-      <div class="field full">
-        <label for="br">br — филиал (branch id)</label>
-        <input id="br" type="text" />
+      <div class="field">
+        <label for="rnSelect">rn — сеть (retail network)</label>
+        <select id="rnSelect"></select>
+        <input id="rn" class="manual" type="text" placeholder="UUID сети" hidden />
       </div>
       <div class="field">
-        <label for="rn">rn — retail network</label>
-        <input id="rn" type="text" />
+        <label for="brSelect">br — филиал (город)</label>
+        <select id="brSelect"></select>
+        <input id="br" class="manual" type="text" placeholder="UUID филиала" hidden />
+        <span class="hint" id="brHint"></span>
       </div>
       <div class="field">
         <label for="target">target</label>
@@ -162,6 +170,14 @@
   // Bumped to v2: v1 clients have a stale baseUrl and no apiKey in localStorage,
   // and saved settings win over DEFAULTS.
   const LS_KEY = 'ai-assistant-test-client-v2';
+  const LS_COLLAPSED = 'ai-assistant-test-client-collapsed';
+  // Known retail networks; any other rn goes through «Другой (ввести UUID)».
+  const NETWORKS = [
+    { id: 'A79C5050-1EE7-11EB-9B6E-05B5FC40DF2A', name: 'Суши Мастер' },
+  ];
+  // Public venus API (same as CITIES_API_BASE_URL); it answers CORS for any origin.
+  const CITIES_API = 'https://venus-api-backend2.apps-web.net';
+  const MANUAL = '__manual';
 
   const $ = (id) => document.getElementById(id);
   const chat = $('chat');
@@ -179,6 +195,8 @@
     $('rn').value = s.rn;
     $('br').value = s.br;
     $('target').value = s.target;
+    renderNetworks();
+    loadCities();
     updateStatus();
   }
   function currentSettings() {
@@ -202,12 +220,96 @@
   }
   function updateStatus() {
     const s = currentSettings();
-    $('settingsStatus').textContent = `${s.baseUrl}  ·  br=${s.br.slice(0, 8)}…  ·  ${s.target}`;
+    const net = NETWORKS.find((n) => sameId(n.id, s.rn));
+    const city = (citiesCache[s.rn.toLowerCase()] || []).find((c) => sameId(c.id, s.br));
+    const brLabel = city ? city.name : `br=${s.br.slice(0, 8)}…`;
+    $('settingsStatus').textContent =
+      `${net ? net.name : 'rn=' + s.rn.slice(0, 8) + '…'}  ·  ${brLabel}  ·  ${s.target}  ·  ${s.baseUrl}`;
   }
-  ['baseUrl', 'apiKey', 'rn', 'br', 'target'].forEach((id) => $(id).addEventListener('change', saveSettings));
+  ['baseUrl', 'apiKey', 'br', 'target'].forEach((id) => $(id).addEventListener('change', saveSettings));
+  $('rn').addEventListener('change', () => { saveSettings(); loadCities(); });
 
+  // ---- network / branch dropdowns (hidden #rn / #br inputs stay the source of truth) ----
+  const sameId = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+  const citiesCache = {}; // rn (lower) -> [{ id, name }]
+
+  function fillSelect(sel, items, current, manualLabel) {
+    sel.innerHTML = '';
+    let matched = false;
+    for (const it of items) {
+      const o = new Option(it.name, it.id);
+      if (sameId(it.id, current)) { o.selected = true; matched = true; }
+      sel.add(o);
+    }
+    const m = new Option(manualLabel, MANUAL);
+    if (!matched) m.selected = true;
+    sel.add(m);
+    return matched;
+  }
+  function renderNetworks() {
+    const matched = fillSelect($('rnSelect'), NETWORKS, $('rn').value, 'Другая (ввести UUID)');
+    $('rn').hidden = matched;
+  }
+  async function loadCities() {
+    const rn = $('rn').value.trim();
+    const sel = $('brSelect');
+    const hint = $('brHint');
+    const key = rn.toLowerCase();
+    if (!rn) { fillSelect(sel, [], '', 'Ввести UUID'); $('br').hidden = false; return; }
+    if (!citiesCache[key]) {
+      sel.innerHTML = '<option>Загрузка городов…</option>';
+      sel.disabled = true;
+      hint.textContent = '';
+      try {
+        const res = await fetch(`${CITIES_API}/v1/cities?rn=${encodeURIComponent(rn)}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const list = await res.json();
+        citiesCache[key] = (Array.isArray(list) ? list : [])
+          .filter((c) => c.isActive && !c.isfolder)
+          .map((c) => ({
+            id: String(c.id).toLowerCase(),
+            name: ((c.localization || []).find((l) => l.language === 'ru') || {}).name || c.name || c.slug,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+      } catch (e) {
+        citiesCache[key] = [];
+        hint.textContent = 'Список городов не загрузился (' + e.message + '), введи br вручную.';
+      } finally {
+        sel.disabled = false;
+      }
+      if ($('rn').value.trim().toLowerCase() !== key) return; // rn changed meanwhile
+    }
+    const cities = citiesCache[key];
+    const matched = fillSelect(sel, cities, $('br').value, 'Другой (ввести UUID)');
+    $('br').hidden = matched;
+    if (cities.length) hint.textContent = `${cities.length} городов`;
+    updateStatus();
+  }
+  $('rnSelect').addEventListener('change', (e) => {
+    const v = e.target.value;
+    $('rn').hidden = v !== MANUAL;
+    if (v === MANUAL) { $('rn').focus(); return; }
+    $('rn').value = v;
+    saveSettings();
+    loadCities();
+  });
+  $('brSelect').addEventListener('change', (e) => {
+    const v = e.target.value;
+    $('br').hidden = v !== MANUAL;
+    if (v === MANUAL) { $('br').focus(); return; }
+    $('br').value = v;
+    saveSettings();
+  });
+
+  // ---- collapsible settings (state survives reload) ----
+  function setCollapsed(on) {
+    document.querySelector('header').classList.toggle('collapsed', on);
+    localStorage.setItem(LS_COLLAPSED, on ? '1' : '0');
+  }
+  setCollapsed(localStorage.getItem(LS_COLLAPSED) === '1');
+  $('settingsToggle').title = 'Свернуть / развернуть настройки';
   $('settingsToggle').addEventListener('click', () => {
-    $('settingsBody').classList.toggle('collapsed');
+    setCollapsed(!document.querySelector('header').classList.contains('collapsed'));
   });
 
   // ---- rendering ----
