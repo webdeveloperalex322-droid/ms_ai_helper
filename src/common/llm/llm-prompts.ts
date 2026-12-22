@@ -120,6 +120,16 @@ const NUTRITION_RULES = `
 - Не пиши дату и источник данных: их добавят отдельно.
 `;
 
+/**
+ * A question about portion weight or satiety: "сравни по весу", "сколько весит",
+ * "что сытнее", "какая порция больше". "весь", "весёлый", "весна" do not count.
+ */
+const WEIGHT_QUESTION_RE = /(?:^|[^а-яё])(?:вес(?![ьеён])|грамм)|сытн|наесть|наедаться|порци/i;
+
+const WEIGHT_RULE = `- weight — вес порции в граммах по меню. Сравнивай по нему вес и сытность. Если у блюда weight
+  нет, скажи, что его вес в меню не указан.
+`;
+
 export function buildRerankMessages(input: RerankerInput) {
   const maxCards = input.max_cards ?? 5;
   // Given calories, the model quotes them in every answer, so they are sent only when asked for.
@@ -128,10 +138,18 @@ export function buildRerankMessages(input: RerankerInput) {
     input.constraints.calories_max ||
     /калор|ккал|кбжу/i.test(input.user_request);
   const withNutrition = input.candidates.some((c) => c.nutrition);
+  // Same as calories: the catalogue weight goes only to a question about weight or satiety.
+  const withWeight =
+    WEIGHT_QUESTION_RE.test(input.user_request) && input.candidates.some((c) => c.weight);
   const candidateLines = input.candidates.map((c, index) =>
     formatCandidate(
-      // Two sources of figures never meet: with `nutrition` the catalogue calories stay out (FR-006).
-      c.nutrition || !withCalories ? { ...c, calories: undefined } : c,
+      {
+        ...c,
+        // Two sources of figures never meet: with `nutrition` the catalogue calories stay out (FR-006).
+        calories: c.nutrition || !withCalories ? undefined : c.calories,
+        // ...and so does the catalogue weight: the reference carries its own net weight.
+        weight: c.nutrition || !withWeight ? undefined : c.weight,
+      },
       index + 1,
     ),
   );
@@ -146,7 +164,7 @@ export function buildRerankMessages(input: RerankerInput) {
   составе или разнице между блюдами — назови их.
 - calories — калорийность в ккал на 100 г. Если гость спросил о ней, а её нет, скажи, что она не
   указана в меню.
-- Если подходят не все запрошенные блюда (например, запечённый ролл с угрём только один),
+${withWeight ? WEIGHT_RULE : ''}- Если подходят не все запрошенные блюда (например, запечённый ролл с угрём только один),
   скажи об этом и не выдавай остальные за подходящие.
 - sort в ограничениях значит, что блюда уже упорядочены: price — от самых дешёвых, calories —
   от самых лёгких. Назови первое и выбери несколько первых по порядку.
@@ -254,6 +272,7 @@ function formatCandidate(candidate: ProductCandidate, n: number): string {
   if (candidate.allergens?.length) parts.push(`allergens=${candidate.allergens.join(', ')}`);
   if (candidate.tags?.length) parts.push(`tags=${candidate.tags.join(', ')}`);
   if (candidate.calories) parts.push(`calories=${candidate.calories}`);
+  if (candidate.weight) parts.push(`weight=${candidate.weight} г`);
   if (candidate.nutrition) parts.push(formatNutrition(candidate.nutrition));
   return `- ${parts.join('; ')}`;
 }
