@@ -419,6 +419,14 @@ export class AssistantOrchestratorService {
         userMessage: request.userMessage,
       });
 
+      // Gluten: the catalogue filter already decided what fits and the wording is ours, so a model
+      // that holds back ("не могу подтвердить") only empties the answer (spec 026, SC-002).
+      if (isAllergy && excludesGluten(slots.excluded_ingredients)) {
+        const topped = topUpSelection(validationResult.sanitized.selected, shortlist, maxCards);
+        validationResult.sanitized.selected = topped;
+        if (topped.length) validationResult.valid = true;
+      }
+
       if (!validationResult.valid && validationResult.sanitized.selected.length === 0) {
         const resp = this.fallback.forInvalidResponse();
         await this.logRequest(
@@ -805,4 +813,23 @@ export class AssistantOrchestratorService {
       this.logger.warn(`Failed to log request: ${err}`);
     }
   }
+}
+
+/** Fewest dishes a gluten-free answer shows when the shortlist has them (spec 026, SC-002). */
+const GLUTEN_MIN_CARDS = 4;
+
+/** The model's picks first, then the next dishes of the filtered shortlist. */
+function topUpSelection<T extends { product_id: string; reason: string }>(
+  selected: T[],
+  shortlist: Array<{ product_id: string }>,
+  maxCards: number,
+): Array<T | { product_id: string; reason: string }> {
+  const want = Math.min(GLUTEN_MIN_CARDS, maxCards, shortlist.length);
+  if (selected.length >= want) return selected;
+  const taken = new Set(selected.map((s) => s.product_id));
+  const extra = shortlist
+    .filter((c) => !taken.has(c.product_id))
+    .slice(0, want - selected.length)
+    .map((c) => ({ product_id: c.product_id, reason: 'подходит по указанному составу' }));
+  return [...selected, ...extra];
 }
