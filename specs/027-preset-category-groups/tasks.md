@@ -56,7 +56,7 @@
 
 - [x] T020 ADR в `docs/knowledge/decisions.md` (группы в payload, не в slots; round-robin после одного поиска; страховка ≥ 2 групп); абзац о группах подсказок в `docs/knowledge/architecture.md`
 - [x] T021 `pnpm test` целиком, `pnpm build`, eslint только по изменённым файлам
-- [ ] T022 После выкладки: обновить payload `hot_food` на проде и пройти [quickstart.md](quickstart.md)
+- [x] T022 После выкладки: обновить payload `hot_food` на проде и пройти [quickstart.md](quickstart.md)
 
 ## Dependencies
 
