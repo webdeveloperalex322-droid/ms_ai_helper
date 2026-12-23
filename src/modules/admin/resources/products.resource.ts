@@ -40,6 +40,7 @@ export function productsResource(
         rn: { label: 'Торговая сеть (rn)' },
         external_product_id: { label: 'Внешний ID' },
         name: { label: 'Название' },
+        category_id: { label: 'ID категории' },
         category_name: { label: 'Категория' },
         description: { label: 'Описание' },
         ingredients: {

@@ -48,11 +48,30 @@ export function importJobsResource(
       ],
       properties: {
         id: { label: 'ID' },
-        job_type: { label: 'Тип задания' },
+        job_type: {
+          label: 'Тип задания',
+          availableValues: [
+            { value: 'city_import', label: 'Импорт городов' },
+            { value: 'category_import', label: 'Импорт категорий' },
+            { value: 'product_import', label: 'Импорт товаров' },
+            { value: 'attribute_import', label: 'Импорт атрибутов' },
+            { value: 'nutrition_import', label: 'Импорт КБЖУ' },
+            { value: 'rag_index', label: 'Индексация RAG' },
+          ],
+        },
         rn: { label: 'Торговая сеть (rn)' },
         br: { label: 'Город (br)' },
         target: { label: 'Платформа' },
-        status: { label: 'Статус' },
+        status: {
+          label: 'Статус',
+          availableValues: [
+            { value: 'running', label: 'Выполняется' },
+            { value: 'success', label: 'Успешно' },
+            { value: 'completed', label: 'Завершено' },
+            { value: 'partial_failed', label: 'Частично с ошибками' },
+            { value: 'failed', label: 'Ошибка' },
+          ],
+        },
         started_at: { label: 'Запущено' },
         finished_at: { label: 'Завершено' },
         stats: { label: 'Статистика (JSON)', type: 'textarea' },
