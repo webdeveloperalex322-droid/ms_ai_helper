@@ -49,6 +49,7 @@ export function suggestionsResource(db: any) {
         enabled: { label: 'Активна' },
         sort_order: { label: 'Порядок сортировки' },
         screen_context: { label: 'Контекст экрана' },
+        screen_contexts: { label: 'Контексты экрана (JSON)', type: 'textarea' },
         target: { label: 'Платформа' },
         active_from: { label: 'Активна с' },
         active_to: { label: 'Активна по' },

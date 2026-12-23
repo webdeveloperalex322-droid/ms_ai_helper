@@ -21,6 +21,8 @@ import { NutritionModule } from '../nutrition/nutrition.module';
 import { NutritionPdfImportService } from '../nutrition/services/nutrition-pdf-import.service';
 import { nutritionDocumentsResource } from './resources/nutrition-documents.resource';
 import { registerNutritionImportRoute } from './nutrition-import.route';
+import { ruBaseTranslation } from './locale/ru';
+import { localizeResource, collectActionLabels } from './locale/localize-resource';
 
 // Bypass TypeScript's import()->require() compilation for ESM-only packages
 const esmImport = new Function('modulePath', 'return import(modulePath)') as (
@@ -105,6 +107,42 @@ export class AdminModule implements OnModuleInit {
       path.resolve(process.cwd(), 'src/modules/admin/components/nutrition-import'),
     );
 
+    // AdminJS shows only translated text: the `label`s in the resource files
+    // become `translations.ru` here (see locale/localize-resource.ts).
+    const resources = [
+      localizeResource(
+        productsResource(db, {
+          imagePreview: imagePreviewComponent,
+          attributesShow: attributesShowComponent,
+          ingredientsShow: ingredientsShowComponent,
+        }),
+        'Товары',
+      ),
+      localizeResource(cityProductsResource(db), 'Товары в городах'),
+      localizeResource(adminRulesResource(db), 'Правила ответов'),
+      localizeResource(suggestionsResource(db), 'Подсказки'),
+      localizeResource(
+        importJobsResource(
+          db,
+          this.cityImportService,
+          this.productImportService,
+          this.categoryImportService,
+          this.attributeImportService,
+          defaultRn,
+        ),
+        'Задания импорта',
+      ),
+      localizeResource(citiesResource(db), 'Города'),
+      localizeResource(categoriesResource(db), 'Категории'),
+      localizeResource(productAttributesResource(db), 'Атрибуты товаров'),
+      localizeResource(
+        nutritionDocumentsResource(db, this.nutritionPdfImport, defaultRn, {
+          nutritionImport: nutritionImportComponent,
+        }),
+        'Справочник КБЖУ',
+      ),
+    ];
+
     const admin = new AdminJS({
       rootPath: '/admin',
       componentLoader,
@@ -114,42 +152,20 @@ export class AdminModule implements OnModuleInit {
         handler: async (request: { query?: Record<string, unknown> }) =>
           this.dashboardService.getDashboard(sanitizeFilters(request?.query)),
       },
-      resources: [
-        productsResource(db, {
-          imagePreview: imagePreviewComponent,
-          attributesShow: attributesShowComponent,
-          ingredientsShow: ingredientsShowComponent,
-        }),
-        cityProductsResource(db),
-        adminRulesResource(db),
-        suggestionsResource(db),
-        importJobsResource(
-          db,
-          this.cityImportService,
-          this.productImportService,
-          this.categoryImportService,
-          this.attributeImportService,
-          defaultRn,
-        ),
-        citiesResource(db),
-        categoriesResource(db),
-        productAttributesResource(db),
-        nutritionDocumentsResource(db, this.nutritionPdfImport, defaultRn, {
-          nutritionImport: nutritionImportComponent,
-        }),
-      ],
-      // Only the new resource gets a Russian name; the others keep their table names.
+      resources,
       locale: {
-        language: 'en',
+        language: 'ru',
+        availableLanguages: ['ru'],
         translations: {
-          en: {
-            labels: { nutrition_documents: 'Справочник КБЖУ' },
-            actions: { import: 'Импортировать' },
+          ru: {
+            ...ruBaseTranslation,
+            actions: { ...ruBaseTranslation.actions, ...collectActionLabels(resources) },
           },
         },
       },
       branding: {
-        companyName: 'Sushi Master Admin',
+        companyName: 'Суши Мастер — админка',
+        withMadeWithLove: false,
         logo: false,
         favicon: '',
       },
