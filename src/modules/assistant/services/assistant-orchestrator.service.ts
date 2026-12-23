@@ -4,6 +4,7 @@ import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
 import {
   aiLogs,
   assistantSuggestions,
+  categories,
   cities,
   cityProducts,
   products,
@@ -55,7 +56,8 @@ import {
   toCandidateNutrition,
   withNutritionNotice,
 } from './nutrition-question';
-import { eq, and, count } from 'drizzle-orm';
+import { eq, and, count, inArray } from 'drizzle-orm';
+import { groupCards, type CardGroup } from './card-groups';
 import { randomUUID } from 'crypto';
 
 const DEFAULT_SUPPORT_PHONE = '8 (800) 707-55-50';
@@ -93,6 +95,8 @@ export interface AssistantResponse {
     reason: string;
     ui_action: string;
   }>;
+  /** Cards split by menu section, in menu order; filled at the end of `handle()`. */
+  groups?: CardGroup[];
   quick_replies: string[];
   actions: any[];
   need_clarification: boolean;
@@ -133,7 +137,58 @@ export class AssistantOrchestratorService {
     @Optional() private readonly nutrition?: NutritionReferenceService,
   ) {}
 
-  async handle(request: AssistantRequest): Promise<AssistantResponse> {
+  async handle(request: AssistantRequest): Promise<AssistantResponse & { groups: CardGroup[] }> {
+    const answer = await this.answer(request);
+    return { ...answer, groups: await this.groupsFor(answer.cards, request) };
+  }
+
+  /**
+   * Cards by menu section (`groups`): one place for every path — model, suggestion cache,
+   * fallback. A failed lookup puts every card into one group rather than failing the answer.
+   */
+  private async groupsFor(
+    cards: AssistantResponse['cards'],
+    request: AssistantRequest,
+  ): Promise<CardGroup[]> {
+    const ids = cards.map((c) => c.product_id);
+    if (!ids.length) return [];
+    try {
+      const sections = await this.db
+        .select({
+          product_id: products.id,
+          category_id: products.categoryId,
+          category_name: products.categoryName,
+        })
+        .from(products)
+        .where(inArray(products.id, ids));
+
+      // The whole directory of the network (a few dozen rows): products may point at a
+      // subcategory id it lacks, then only the section name links them back.
+      const menu = await this.db
+        .select({
+          category_id: categories.categoryId,
+          slug: categories.slug,
+          name: categories.name,
+          order_index: categories.orderIndex,
+        })
+        .from(categories)
+        .where(
+          and(
+            eq(categories.rn, request.rn),
+            eq(categories.target, request.target),
+            eq(categories.isActive, true),
+            eq(categories.isDefault, false),
+          ),
+        );
+
+      return groupCards(ids, sections, menu);
+    } catch (err) {
+      this.logger.warn(`Failed to group cards by category: ${err}`);
+      return groupCards(ids, [], []);
+    }
+  }
+
+  private async answer(request: AssistantRequest): Promise<AssistantResponse> {
     const requestId = request.requestId ?? randomUUID();
     const start = Date.now();
 

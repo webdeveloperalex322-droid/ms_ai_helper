@@ -23,6 +23,17 @@ export class ProductCardDto {
   ui_action: string;
 }
 
+export class CardGroupDto {
+  @ApiProperty({ nullable: true, description: 'Menu section id; null for the "Другое" group' })
+  category_id: string | null;
+
+  @ApiProperty({ example: 'Роллы' })
+  name: string;
+
+  @ApiProperty({ type: [String], description: 'Ids of `cards` in this section, in card order' })
+  product_ids: string[];
+}
+
 export class ProductAnswerResponseDto {
   @ApiProperty()
   request_id: string;
@@ -32,6 +43,12 @@ export class ProductAnswerResponseDto {
 
   @ApiProperty({ type: [ProductCardDto] })
   cards: ProductCardDto[];
+
+  @ApiProperty({
+    type: [CardGroupDto],
+    description: 'Cards split by menu section, sections in menu order; empty without cards',
+  })
+  groups: CardGroupDto[];
 
   @ApiProperty({ type: [String] })
   quick_replies: string[];
