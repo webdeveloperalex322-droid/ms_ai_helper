@@ -4,7 +4,7 @@ import { CatalogService } from '@/modules/catalog/services/catalog.service';
 import { CategoryResolverService } from '@/modules/catalog/services/category-resolver.service';
 import { HybridRetrieverService } from '@/modules/rag/services/hybrid-retriever.service';
 import { ShortlistBuilderService } from '@/modules/assistant/services/shortlist-builder.service';
-import { parseCategoryGroups } from '@/modules/assistant/services/category-groups';
+import { hotFoodGroups, parseCategoryGroups } from '@/modules/assistant/services/category-groups';
 import { IntentResult } from '@/modules/assistant/providers/llm.provider.interface';
 
 /**
@@ -159,5 +159,31 @@ describe('"Добавь что-нибудь горячее" over groups (spec 02
 
     expect(candidates.slice(0, 24).every((c) => c.product_id.startsWith('baked'))).toBe(true);
     expect(candidates.every((c) => c.group === undefined)).toBe(true);
+  });
+});
+
+describe('hot food typed by the guest (spec 027, US4)', () => {
+  it('"Покажи что-нибудь горячее, но без супов" keeps soups out of the shortlist', async () => {
+    const { builder } = makeBuilder();
+    const groups = hotFoodGroups(
+      'Покажи что-нибудь горячее, но без супов',
+      parseCategoryGroups(HOT_FOOD),
+    )!;
+
+    const { candidates } = await builder.buildWithContext(
+      intent,
+      'rn',
+      'br',
+      'WEB',
+      HOT_FOOD.retrieval_query,
+      'Покажи что-нибудь горячее, но без супов',
+      groups,
+    );
+
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.some((c) => c.product_id.startsWith('soup'))).toBe(false);
+    expect(new Set(candidates.map((c) => c.group))).toEqual(
+      new Set(['ВОК', 'горячие закуски', 'запечённые роллы']),
+    );
   });
 });

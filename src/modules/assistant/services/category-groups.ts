@@ -97,3 +97,71 @@ export function ensureGroupVariety<T extends { product_id: string; reason: strin
   const added = { product_id: other.product_id, reason: other.group! };
   return selected.length < maxCards ? [...selected, added] : [...selected.slice(0, -1), added];
 }
+
+const fold = (value: string) => value.toLowerCase().replace(/ё/g, 'е');
+
+/** "горячее", "горячие блюда", "горяченького"; not the support line. */
+const HOT_FOOD = /(?:^|[^\p{L}])горяч/u;
+const NOT_FOOD = /горяч\p{L}*\s+лини/u;
+
+/** Words that start a refusal: "без супов", "кроме вока", "не хочу роллы", "убери закуски". */
+const REFUSAL_START = /^(?:без|кроме|не|исключи\p{L}*|убери\p{L}*)$/u;
+/** Verbs a "не" brings along: "не хочу", "не надо". */
+const REFUSAL_VERB =
+  /^(?:хочу|хотим|хочется|надо|нужно|нужен|нужны|люблю|любим|предлагай|показывай)$/u;
+/** What a refusal lists goes on across these. */
+const LIST_JOINERS = new Set(['и', 'или', 'ни', ',']);
+/** A new thought: what follows is no longer refused. */
+const REFUSAL_END = /^(?:а|но|зато|только|хочу|покажи|посоветуй|подбери|предложи|добавь|[.!?;])$/u;
+
+/** "роллы" → "рол", "закуски" → "закус", "супы" → "суп": enough to meet "роллов", "закусок". */
+function stem(word: string): string {
+  if (word.length >= 5) return word.slice(0, -2);
+  if (word.length === 4) return word.slice(0, 3);
+  return word;
+}
+
+/** Stems a guest may call the group by: its name words and the words of its label. */
+function groupStems(group: CategoryGroup): string[] {
+  const labelWords = fold(group.label)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !w.startsWith('горяч'));
+  return [
+    ...new Set([...(group.name_words ?? []).map(fold), ...labelWords.map(stem)].filter(Boolean)),
+  ];
+}
+
+/**
+ * Groups of the hot-food suggestion for a request typed by the guest (spec 027, US4), or null when
+ * the message is not about hot food. Groups the guest refused ("без супов", "кроме вока") go; if
+ * the guest named some ("горячий суп", "только вок"), only those stay. An empty list means every
+ * group was refused.
+ */
+export function hotFoodGroups(message: string, groups: CategoryGroup[]): CategoryGroup[] | null {
+  const text = fold(message);
+  if (!HOT_FOOD.test(text) || NOT_FOOD.test(text)) return null;
+
+  const stems = groups.map(groupStems);
+  const named = new Set<number>();
+  const refused = new Set<number>();
+
+  const tokens = text.match(/[\p{L}\p{N}]+|[,.!?;]/gu) ?? [];
+  let refusing = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (REFUSAL_START.test(token)) {
+      refusing = true;
+      if (token === 'не' && REFUSAL_VERB.test(tokens[i + 1] ?? '')) i++;
+      continue;
+    }
+    if (refusing && REFUSAL_END.test(token)) refusing = false;
+    if (LIST_JOINERS.has(token) || token.length < 3 || token.startsWith('горяч')) continue;
+
+    stems.forEach((own, g) => {
+      if (!own.some((s) => token.startsWith(s))) return;
+      (refusing ? refused : named).add(g);
+    });
+  }
+
+  return groups.filter((_, g) => (!named.size || named.has(g)) && !refused.has(g));
+}

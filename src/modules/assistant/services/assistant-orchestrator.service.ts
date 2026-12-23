@@ -11,7 +11,16 @@ import {
 } from '../../../database/schema';
 import { IntentSlotParserService } from './intent-slot-parser.service';
 import { ShortlistBuilderService } from './shortlist-builder.service';
-import { CategoryGroup, ensureGroupVariety, parseCategoryGroups } from './category-groups';
+import {
+  CategoryGroup,
+  ensureGroupVariety,
+  hotFoodGroups,
+  parseCategoryGroups,
+} from './category-groups';
+
+/** The suggestion whose groups also answer "что-нибудь горячее" typed by the guest (spec 027). */
+const HOT_FOOD_CODE = 'hot_food';
+const PICKING_INTENTS = new Set(['product_recommendation', 'product_filter']);
 import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
 import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
@@ -305,6 +314,41 @@ export class AssistantOrchestratorService {
         );
         return this.buildResponse(requestId, refusal);
       }
+      // 2d. "Добавь что-нибудь горячее" typed, not pressed: same groups as the suggestion, minus the
+      // ones the guest refused. Without this the model maps "горячее" to the section whose slug
+      // reads "горячие блюда" — soups and salads only (spec 027, US4).
+      if (
+        !request.suggestionId &&
+        request.userMessage &&
+        PICKING_INTENTS.has(intentResult.intent)
+      ) {
+        const hot = await this.hotFoodPreset(request.rn, request.br, request.target);
+        const picked = hot && hotFoodGroups(request.userMessage, hot.groups);
+        if (picked && !picked.length) {
+          const resp = this.fallback.forSuggestionEmpty({
+            reply_text: 'Кроме того, от чего вы отказались, горячего в меню нет.',
+            quick_replies: ['Показать роллы', 'Показать сеты'],
+          });
+          await this.logRequest(
+            requestId,
+            request,
+            intentResult,
+            [],
+            [],
+            'empty_result',
+            Date.now() - start,
+            true,
+            resp.reply_text,
+          );
+          return this.buildResponse(requestId, resp);
+        }
+        if (picked) {
+          categoryGroups = picked;
+          retrievalQuery = hot.retrievalQuery;
+          intentResult = { ...intentResult, slots: { ...intentResult.slots, category: undefined } };
+        }
+      }
+
       const slots = intentResult.slots;
       const isAllergy = isAllergyRequest(request.userMessage, slots);
 
@@ -694,6 +738,31 @@ export class AssistantOrchestratorService {
       need_clarification: cached.need_clarification,
       clarification_question: cached.clarification_question,
     };
+  }
+
+  /** Groups and search words of the network's hot-food suggestion; null if it has none. */
+  private async hotFoodPreset(rn: string, br: string, target: string) {
+    try {
+      const [row] = await this.db
+        .select({ id: assistantSuggestions.id })
+        .from(assistantSuggestions)
+        .where(
+          and(
+            eq(assistantSuggestions.rn, rn),
+            eq(assistantSuggestions.code, HOT_FOOD_CODE),
+            eq(assistantSuggestions.target, target),
+          ),
+        )
+        .limit(1);
+      const suggestion = row && (await this.loadSuggestion(row.id, rn, br, target));
+      if (!suggestion) return null;
+      const groups = parseCategoryGroups(suggestion.payload);
+      if (!groups.length) return null;
+      return { groups, retrievalQuery: (suggestion.payload as any).retrieval_query as string };
+    } catch (err) {
+      this.logger.warn(`Hot-food suggestion lookup failed: ${err}`);
+      return null;
+    }
   }
 
   private async loadSuggestion(suggestionId: string, rn: string, br: string, target: string) {

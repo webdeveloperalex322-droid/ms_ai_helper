@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  CategoryGroup,
   ensureGroupVariety,
+  hotFoodGroups,
   interleaveGroups,
   parseCategoryGroups,
 } from '../services/category-groups';
@@ -139,5 +141,56 @@ describe('presetTitle', () => {
     expect(presetTitle('❤️ Для двоих')).toBe('Для двоих');
     expect(presetTitle('🍲')).toBeUndefined();
     expect(presetTitle(null)).toBeUndefined();
+  });
+});
+
+describe('hotFoodGroups (spec 027, US4)', () => {
+  const HOT: CategoryGroup[] = [
+    { label: 'супы', category: 'Супы и салаты', name_words: ['суп'] },
+    { label: 'ВОК', category: 'ВОК' },
+    { label: 'горячие закуски', category: 'Закуски' },
+    { label: 'запечённые роллы', category: 'Роллы и суши', name_words: ['запеч'] },
+  ];
+  const labels = (message: string) => hotFoodGroups(message, HOT)?.map((g) => g.label) ?? null;
+
+  it.each(['Роллы с лососем', 'Что есть без глютена?', 'Горячая линия поддержки работает?'])(
+    'is not a request for hot food: %s',
+    (message) => {
+      expect(labels(message)).toBeNull();
+    },
+  );
+
+  it.each([
+    '🍲 Добавь что-нибудь горячее',
+    'Хочу горячего',
+    'горячие блюда есть?',
+    'Что-нибудь горяченькое',
+    'Покажи горячее до 500 рублей без рыбы',
+  ])('takes every group for a plain request: %s', (message) => {
+    expect(labels(message)).toEqual(['супы', 'ВОК', 'горячие закуски', 'запечённые роллы']);
+  });
+
+  it.each([
+    ['Покажи что-нибудь горячее, но без супов', ['ВОК', 'горячие закуски', 'запечённые роллы']],
+    ['горячее кроме вока', ['супы', 'горячие закуски', 'запечённые роллы']],
+    ['Горячее, но не хочу роллы', ['супы', 'ВОК', 'горячие закуски']],
+    ['горячее, только не закуски', ['супы', 'ВОК', 'запечённые роллы']],
+    ['горячее без супа и вока', ['горячие закуски', 'запечённые роллы']],
+  ])('drops the groups the guest refused: %s', (message, expected) => {
+    expect(labels(message)).toEqual(expected);
+  });
+
+  it.each([
+    ['Хочу горячий суп', ['супы']],
+    ['горячее, только вок', ['ВОК']],
+    ['Горячие роллы посоветуй', ['запечённые роллы']],
+    ['горячие закуски', ['горячие закуски']],
+    ['горячий суп или вок, но не роллы', ['супы', 'ВОК']],
+  ])('keeps only the groups the guest named: %s', (message, expected) => {
+    expect(labels(message)).toEqual(expected);
+  });
+
+  it('leaves nothing when every group is refused', () => {
+    expect(labels('горячее, но без супов, вока, закусок и роллов')).toEqual([]);
   });
 });

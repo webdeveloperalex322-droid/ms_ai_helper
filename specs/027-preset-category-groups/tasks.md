@@ -58,6 +58,18 @@
 - [x] T021 `pnpm test` целиком, `pnpm build`, eslint только по изменённым файлам
 - [x] T022 После выкладки: обновить payload `hot_food` на проде и пройти [quickstart.md](quickstart.md)
 
+## Phase 7: User Story 4 — просьба горячего текстом (P1)
+
+**Goal**: текст «горячее» работает как подсказка, с отказами и «только» по группам.
+
+**Independent Test**: «Добавь что-нибудь горячее» → ≥ 2 группы; «…но без супов» → ни одного супа; «горячее, только вок» → только ВОК.
+
+- [x] T023 [P] [US4] Тесты `hotFoodGroups` в `src/modules/assistant/tests/category-groups.spec.ts`: не горячее → null; общая просьба → все группы; «без супов», «кроме вока», «не хочу роллы», «только не закуски» → группа убрана; «горячий суп», «только вок» → одна группа; отказ от всех → пусто
+- [x] T024 [US4] Реализовать `hotFoodGroups(message, groups)` в `src/modules/assistant/services/category-groups.ts`
+- [x] T025 [US4] В оркестраторе для текстового запроса о блюдах: загрузить `hot_food` сети, применить `hotFoodGroups`, снять `slots.category`, взять `retrieval_query` пресета; пусто после отказов → ответ без карточек в `src/modules/assistant/services/assistant-orchestrator.service.ts`
+- [x] T026 [US4] Интеграционный тест в `test/integration/preset-category-groups.test.ts`: «без супов» → в шортлисте нет супов
+- [ ] T027 [US4] Прод: те два вопроса текстом (SC-006)
+
 ## Dependencies
 
 - T001 → T005/T006, T009–T011, T016–T019
