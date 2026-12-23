@@ -256,3 +256,42 @@ describe('HybridRetrieverService — whole-menu requests', () => {
     expect(results.map((r) => r.product.id)).toEqual(['p9']);
   });
 });
+
+describe('HybridRetrieverService — groups (spec 027)', () => {
+  const input = { query: 'суп вок', rn: 'rn', br: 'br', target: 'WEB' };
+
+  it('searches once and takes each group from the catalogue with its own filter', async () => {
+    const { service, catalogService } = makeService();
+    const soup = makeProduct({ id: 'soup', name: 'Суп Мисо' });
+    const wok = makeProduct({ id: 'wok', name: 'Вок Курица' });
+    const wok2 = makeProduct({ id: 'wok2', name: 'Вок Овощи' });
+    (service as any).keywordSearch.search.mockResolvedValue([{ productId: 'wok2', score: 0.9 }]);
+    catalogService.findByCity.mockImplementation(
+      async (_rn: string, _br: string, _t: string, f: any) =>
+        f.nameWords?.includes('суп') ? [soup] : [wok, wok2],
+    );
+
+    const groups = await service.retrieveGroups({ ...input, filters: { budgetMax: 500 } }, [
+      { nameWords: ['суп'] },
+      { categoryNames: ['ВОК'] },
+    ]);
+
+    expect((service as any).embeddingService.embedQuery).toHaveBeenCalledTimes(1);
+    expect((service as any).vectorSearch.search).toHaveBeenCalledTimes(1);
+    expect((service as any).keywordSearch.search).toHaveBeenCalledTimes(1);
+    expect(catalogService.findByCity.mock.calls.map((c: any[]) => c[3])).toEqual([
+      { budgetMax: 500, nameWords: ['суп'] },
+      { budgetMax: 500, categoryNames: ['ВОК'] },
+    ]);
+    expect(groups.map((g) => g.map((c) => c.product.id))).toEqual([['soup'], ['wok2', 'wok']]);
+  });
+
+  it('keeps a group empty when the catalogue has nothing for it', async () => {
+    const { service, catalogService } = makeService();
+    catalogService.findByCity.mockResolvedValue([]);
+
+    const groups = await service.retrieveGroups(input, [{ categoryNames: ['Закуски'] }]);
+
+    expect(groups).toEqual([[]]);
+  });
+});

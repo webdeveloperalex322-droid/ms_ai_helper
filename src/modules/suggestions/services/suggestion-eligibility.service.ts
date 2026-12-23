@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { CatalogService } from '../../catalog/services/catalog.service';
 import { CategoryResolverService } from '../../catalog/services/category-resolver.service';
 import { resolveKind } from './suggestion-context';
+import { parseCategoryGroups } from '../../assistant/services/category-groups';
 
 /** What the eligibility check needs from the site knowledge base. */
 export interface KnowledgeAvailabilityPort {
@@ -13,7 +14,7 @@ export const KNOWLEDGE_AVAILABILITY_PORT = 'KNOWLEDGE_AVAILABILITY_PORT';
 
 export interface EligibilityCandidate {
   id: string;
-  payload: { intent?: string; slots?: Record<string, any> } | null;
+  payload: { intent?: string; slots?: Record<string, any>; category_groups?: unknown } | null;
   availabilityRules?: Record<string, any> | null;
 }
 
@@ -135,8 +136,37 @@ export class SuggestionEligibilityService {
     rules: Record<string, any>,
   ): Promise<boolean> {
     const slots = candidate.payload?.slots ?? {};
+    const minCount = rules.min_products_count ?? 1;
+    const groups = parseCategoryGroups(candidate.payload);
 
     try {
+      const guest = {
+        preferredIngredients: slots.preferred_ingredients,
+        excludedIngredients: slots.excluded_ingredients,
+        budgetMax: slots.budget_max ?? undefined,
+        spicy: slots.spicy ?? undefined,
+        caloriesMax: slots.calories_max ?? undefined,
+      };
+
+      // A grouped suggestion is shown if one of its groups has dishes here (spec 027, FR-007).
+      if (groups.length) {
+        for (const group of groups) {
+          const section = group.category
+            ? await this.categoryResolver.resolve(rn, target, group.category)
+            : null;
+          if (section && !section.matched) continue;
+          const products = await this.catalogService.findByCity(rn, br, target, {
+            ...guest,
+            categoryIds: section?.categoryIds,
+            categoryNames: section?.categoryNames,
+            categorySlugs: section?.categorySlugs,
+            nameWords: group.name_words,
+          });
+          if (products.length >= minCount) return true;
+        }
+        return false;
+      }
+
       // Same resolution as the answer path, otherwise presets carrying a category slug are
       // hidden although the city has matching products.
       const resolved = await this.categoryResolver.resolve(rn, target, slots.category);
@@ -145,14 +175,9 @@ export class SuggestionEligibilityService {
         categoryIds: resolved.matched ? resolved.categoryIds : undefined,
         categoryNames: resolved.matched ? resolved.categoryNames : undefined,
         categorySlugs: resolved.matched ? resolved.categorySlugs : undefined,
-        preferredIngredients: slots.preferred_ingredients,
-        excludedIngredients: slots.excluded_ingredients,
-        budgetMax: slots.budget_max ?? undefined,
-        spicy: slots.spicy ?? undefined,
-        caloriesMax: slots.calories_max ?? undefined,
+        ...guest,
       });
 
-      const minCount = rules.min_products_count ?? 1;
       return products.length >= minCount;
     } catch {
       return true; // If the check itself fails, show the suggestion anyway.

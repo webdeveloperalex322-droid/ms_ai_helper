@@ -1,6 +1,7 @@
 import { DrizzleDB } from '../src/database/database.module';
 import { assistantSuggestions } from '../src/database/schema';
 import { randomUUID } from 'crypto';
+import type { CategoryGroup } from '../src/modules/assistant/services/category-groups';
 
 const DEFAULT_RN = 'A79C5050-1EE7-11EB-9B6E-05B5FC40DF2A';
 
@@ -28,6 +29,7 @@ interface SuggestionSeed {
     intent: string;
     slots: Record<string, any>;
     retrieval_query: string;
+    category_groups?: CategoryGroup[];
   };
   availabilityRules?: Record<string, any>;
   fallbackPayload: {
@@ -309,8 +311,16 @@ const SUGGESTIONS: SuggestionSeed[] = [
     screenContexts: CATALOG_AND_CART,
     payload: {
       intent: 'product_recommendation',
-      slots: { tags: ['горячее', 'запечённый', 'суп'] },
-      retrieval_query: 'горячие блюда запеченные роллы суп',
+      slots: { tags: ['горячее'] },
+      retrieval_query: 'суп вок горячие закуски запеченные роллы',
+      // Taken in turn: with one search two dozen "запеченный" rolls filled all 30 places and
+      // no soup or wok reached the model (2026-12-23, spec 027).
+      category_groups: [
+        { label: 'супы', category: 'Супы и салаты', name_words: ['суп'] },
+        { label: 'ВОК', category: 'ВОК' },
+        { label: 'горячие закуски', category: 'Закуски' },
+        { label: 'запечённые роллы', category: 'Роллы и суши', name_words: ['запеч'] },
+      ],
     },
     fallbackPayload: {
       reply_text: 'Не нашёл горячих блюд в вашем городе.',

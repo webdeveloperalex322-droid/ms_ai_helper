@@ -47,6 +47,8 @@ export interface ProductCandidate {
   allergens?: string[];
   tags?: string[];
   category_id?: string;
+  /** Label of the suggestion's group the dish was taken from (spec 027). */
+  group?: string;
   /** kcal per 100 g, as the catalogue reports it. */
   calories?: number;
   /** Catalogue figures per 100 g and portion weight in grams (spec 024). */

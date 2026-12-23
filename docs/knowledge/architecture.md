@@ -32,6 +32,7 @@ Choosing a service suggestion enters the pipeline below with `intent: info_quest
    embed query → **parallel** vector search (pgvector `<=>` cosine) + keyword search (each `.catch(() => [])`) → merge/dedupe by `product_id` → hydrate from catalog → score → sort → top ~30.
    Empty candidate map → fallback to all city products (`catalogService.findByCity`, score 0.5).
    Empty shortlist → `forSuggestionEmpty()` / `forEmptyResult()` fallback.
+   - **Suggestion groups** (ADR-038): a suggestion with `payload.category_groups` (`label`, `category`, `name_words`) → `HybridRetrieverService.retrieveGroups()` searches once, then takes every dish of each group from the catalogue (`CatalogFilters.nameWords`: a word of the name starts with a stem); `interleaveGroups` takes the groups in turn up to 30, so one big group cannot crowd out the rest. Candidates carry `group` (shown to the model as `group=`), `user_request` is the suggestion title, and `ensureGroupVariety` makes the cards span two groups. [category-groups.ts](../../src/modules/assistant/services/category-groups.ts)
    - [hybrid-retriever.service.ts](../../src/modules/rag/services/hybrid-retriever.service.ts), [vector-search.service.ts](../../src/modules/rag/services/vector-search.service.ts), [keyword-search.service.ts](../../src/modules/rag/services/keyword-search.service.ts)
    - **Scoring** ([hybrid-retriever.service.ts:111-144](../../src/modules/rag/services/hybrid-retriever.service.ts#L111)):
      `score = semanticScore*0.35 + keywordScore*0.2 + slotMatch*0.25 + 0.1` (availability), capped at 1.

@@ -56,12 +56,26 @@ export interface CatalogFilters {
    */
   caloriesMax?: number;
   tags?: string[];
+  /**
+   * Word stems: keep a dish if a word of its name starts with one of them, case and ё/е aside
+   * ("запеч" finds "Запечённый", "суп" does not find "Капсуп"). A group of a suggestion (spec 027).
+   */
+  nameWords?: string[];
   attributeNames?: string[];
   isAvailable?: boolean;
 }
 
 export interface ProductWithCityData extends Product {
   cityProduct: CityProduct;
+}
+
+const foldName = (value: string) => value.toLowerCase().replace(/ё/g, 'е');
+
+function nameStartsWordWith(name: string, stems: string[]): boolean {
+  const words = foldName(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  return stems.some((stem) => words.some((word) => word.startsWith(stem)));
 }
 
 /**
@@ -198,7 +212,10 @@ export class CatalogService {
       results = results.filter((p) => p.categoryName?.toLowerCase() !== EXTRAS_CATEGORY);
     }
 
-    if (filters.diet || filters.sort) {
+    const stems = (filters.nameWords ?? []).map((w) => foldName(w.trim())).filter(Boolean);
+    if (stems.length) results = results.filter((p) => nameStartsWordWith(p.name, stems));
+
+    if (filters.diet || filters.sort || stems.length) {
       results = results.filter((p) => !SIDE_DISH_NAME.test(p.name.trim()));
     }
 

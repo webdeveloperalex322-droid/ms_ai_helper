@@ -69,6 +69,28 @@ export class SuggestionSlotsDto {
   calories_max?: number | null;
 }
 
+/** One group of dishes of a suggestion (spec 027). */
+export class CategoryGroupDto {
+  @ApiProperty({ description: 'Group label for the model and logs, e.g. "супы"' })
+  @IsString()
+  label: string;
+
+  @ApiProperty({ required: false, description: 'Menu section by name or slug' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiProperty({
+    required: false,
+    type: [String],
+    description: 'Word stems a word of the dish name must start with, e.g. "запеч"',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  name_words?: string[];
+}
+
 export class SuggestionPayloadDto {
   @ApiProperty()
   @IsString()
@@ -82,6 +104,13 @@ export class SuggestionPayloadDto {
   @ApiProperty()
   @IsString()
   retrieval_query: string;
+
+  @ApiProperty({ required: false, type: [CategoryGroupDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CategoryGroupDto)
+  category_groups?: CategoryGroupDto[];
 }
 
 export class AvailabilityRulesDto {
