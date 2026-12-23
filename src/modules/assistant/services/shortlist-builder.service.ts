@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { HybridRetrieverService } from '../../rag/services/hybrid-retriever.service';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  HybridRetrieverService,
+  RetrievalCandidate,
+} from '../../rag/services/hybrid-retriever.service';
 import { IntentResult, ProductCandidate } from '../providers/llm.provider.interface';
 import { CatalogFilters } from '../../catalog/services/catalog.service';
 import { CategoryResolverService } from '../../catalog/services/category-resolver.service';
+import { CategoryGroup, interleaveGroups } from './category-groups';
+
+const SHORTLIST_SIZE = 30;
 
 export interface ShortlistResult {
   candidates: ProductCandidate[];
@@ -12,6 +18,8 @@ export interface ShortlistResult {
 
 @Injectable()
 export class ShortlistBuilderService {
+  private readonly logger = new Logger(ShortlistBuilderService.name);
+
   constructor(
     private readonly hybridRetriever: HybridRetrieverService,
     private readonly categoryResolver: CategoryResolverService,
@@ -35,14 +43,19 @@ export class ShortlistBuilderService {
     target: string,
     retrievalQuery?: string,
     message?: string,
+    categoryGroups: CategoryGroup[] = [],
   ): Promise<ShortlistResult> {
     const slots = intentResult.slots;
 
+    // Groups decide the sections; the single category slot does not apply then (spec 027).
+    const groups = await this.resolveGroups(categoryGroups, rn, target);
+
     // The slot holds a category name (canonical slug or free text); products store the
     // catalog provider's own id, so it has to be resolved before it can be filtered on.
-    const resolved = slots.category
-      ? await this.categoryResolver.resolve(rn, target, slots.category)
-      : null;
+    const resolved =
+      slots.category && !groups.length
+        ? await this.categoryResolver.resolve(rn, target, slots.category)
+        : null;
 
     const filters: CatalogFilters = {
       budgetMax: slots.budget_max ?? undefined,
@@ -72,8 +85,19 @@ export class ShortlistBuilderService {
     );
     const semanticQuery = retrievalQuery || excludes ? undefined : message;
 
-    const request = { rn, br, target, shortlistSize: 30, semanticQuery };
-    let candidates = await this.hybridRetriever.retrieve({ ...request, query, filters });
+    const request = { rn, br, target, shortlistSize: SHORTLIST_SIZE, semanticQuery };
+    let candidates: Array<RetrievalCandidate & { group?: string }>;
+    if (groups.length) {
+      const lists = await this.hybridRetriever.retrieveGroups(
+        { ...request, query, filters },
+        groups.map((g) => g.filters),
+      );
+      candidates = interleaveGroups(lists, SHORTLIST_SIZE, (c) => c.product.id).map(
+        ({ item, group }) => ({ ...item, group: groups[group].label }),
+      );
+    } else {
+      candidates = await this.hybridRetriever.retrieve({ ...request, query, filters });
+    }
 
     // The directory is shared by all cities, so a category may have no products here ("Пицца" in
     // Tyumen) while a similar dish sits in another one. A request with other limits stays empty.
@@ -82,7 +106,13 @@ export class ShortlistBuilderService {
       !slots.budget_max &&
       !slots.diet &&
       !slots.allergy_risk;
-    if (!candidates.length && !retrievalQuery && resolved?.matched && isOnlyCategory) {
+    if (
+      !candidates.length &&
+      !groups.length &&
+      !retrievalQuery &&
+      resolved?.matched &&
+      isOnlyCategory
+    ) {
       candidates = await this.hybridRetriever.retrieve({
         ...request,
         query: [...resolved.labels, query].join(' '),
@@ -120,6 +150,7 @@ export class ShortlistBuilderService {
         allergens: (c.product.allergens as string[]) ?? [],
         tags: (c.product.tags as string[]) ?? [],
         category_id: c.product.categoryId ?? undefined,
+        ...(c.group ? { group: c.group } : {}),
         calories: parseFloat(String(c.product.calories)) || undefined,
         protein: toFigure(c.product.protein),
         fat: toFigure(c.product.fat),
@@ -128,6 +159,36 @@ export class ShortlistBuilderService {
       })),
       categoryLabel: resolved?.labels[0],
     };
+  }
+
+  /**
+   * Catalogue filters of the usable groups. A group whose section is not in the menu of the
+   * network is skipped with a warning; with none left the suggestion works as before (FR-009).
+   */
+  private async resolveGroups(
+    groups: CategoryGroup[],
+    rn: string,
+    target: string,
+  ): Promise<Array<{ label: string; filters: CatalogFilters }>> {
+    const usable: Array<{ label: string; filters: CatalogFilters }> = [];
+    for (const group of groups) {
+      const filters: CatalogFilters = {};
+      if (group.category) {
+        const section = await this.categoryResolver.resolve(rn, target, group.category);
+        if (!section.matched) {
+          this.logger.warn(
+            `Suggestion group "${group.label}": section "${group.category}" is not in the menu of rn=${rn} target=${target}`,
+          );
+          continue;
+        }
+        filters.categoryIds = section.categoryIds;
+        filters.categoryNames = section.categoryNames;
+        filters.categorySlugs = section.categorySlugs;
+      }
+      if (group.name_words?.length) filters.nameWords = group.name_words;
+      usable.push({ label: group.label, filters });
+    }
+    return usable;
   }
 
   private buildQuery(intent: IntentResult): string {

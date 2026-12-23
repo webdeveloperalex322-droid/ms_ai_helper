@@ -1,0 +1,99 @@
+/**
+ * Groups of dishes a suggestion draws from, e.g. "Добавь что-нибудь горячее": soups, wok,
+ * hot starters, baked rolls (spec 027). They sit in `payload.category_groups`, not in `slots`:
+ * the slots reach the model as the guest's constraints, and a list of groups there reads as
+ * "the guest asked for soup" — which is how "Супов в этой подборке нет" got into an answer.
+ */
+export interface CategoryGroup {
+  /** Shown to the model and in logs: "супы", "ВОК". */
+  label: string;
+  /** Menu section by name or slug, resolved like a single suggestion category. */
+  category?: string;
+  /** Word stems: a dish belongs to the group if a word of its name starts with one of them. */
+  name_words?: string[];
+}
+
+export function parseCategoryGroups(payload: unknown): CategoryGroup[] {
+  const raw = (payload as { category_groups?: unknown } | null)?.category_groups;
+  if (!Array.isArray(raw)) return [];
+
+  const groups: CategoryGroup[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { label, category, name_words } = entry as Record<string, unknown>;
+    if (typeof label !== 'string' || !label.trim()) continue;
+
+    const words = Array.isArray(name_words)
+      ? name_words
+          .filter((w): w is string => typeof w === 'string')
+          .map((w) => w.trim())
+          .filter(Boolean)
+      : [];
+    const section = typeof category === 'string' && category.trim() ? category.trim() : undefined;
+    if (!section && !words.length) continue;
+
+    groups.push({
+      label: label.trim(),
+      ...(section ? { category: section } : {}),
+      ...(words.length ? { name_words: words } : {}),
+    });
+  }
+  return groups;
+}
+
+/**
+ * Takes the groups in turn until `limit`: equal shares, and the places of an empty or small
+ * group go to the others. A dish found in two groups counts once, for the group that came first.
+ */
+export function interleaveGroups<T>(
+  groups: T[][],
+  limit: number,
+  idOf: (item: T) => string,
+): Array<{ item: T; group: number }> {
+  const result: Array<{ item: T; group: number }> = [];
+  const taken = new Set<string>();
+  const cursors = groups.map(() => 0);
+
+  let progressed = true;
+  while (result.length < limit && progressed) {
+    progressed = false;
+    for (let g = 0; g < groups.length && result.length < limit; g++) {
+      while (cursors[g] < groups[g].length) {
+        const item = groups[g][cursors[g]++];
+        const id = idOf(item);
+        if (taken.has(id)) continue;
+        taken.add(id);
+        result.push({ item, group: g });
+        progressed = true;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * A grouped suggestion answers with dishes of at least two groups when the shortlist has them
+ * (FR-010): the model does not always follow the prompt, so the code makes sure. With a free
+ * place the best dish of another group is added, otherwise it replaces the last pick.
+ */
+export function ensureGroupVariety<T extends { product_id: string; reason: string }>(
+  selected: T[],
+  shortlist: Array<{ product_id: string; group?: string }>,
+  maxCards: number,
+): Array<T | { product_id: string; reason: string }> {
+  if (!selected.length) return selected;
+
+  const groupOf = new Map(shortlist.map((c) => [c.product_id, c.group]));
+  const picked = new Set(selected.map((s) => groupOf.get(s.product_id)));
+  if (picked.size !== 1) return selected;
+  const [only] = picked;
+  if (!only) return selected;
+
+  const taken = new Set(selected.map((s) => s.product_id));
+  const other = shortlist.find((c) => c.group && c.group !== only && !taken.has(c.product_id));
+  if (!other) return selected;
+
+  const added = { product_id: other.product_id, reason: other.group! };
+  return selected.length < maxCards ? [...selected, added] : [...selected.slice(0, -1), added];
+}

@@ -11,6 +11,7 @@ import {
 } from '../../../database/schema';
 import { IntentSlotParserService } from './intent-slot-parser.service';
 import { ShortlistBuilderService } from './shortlist-builder.service';
+import { CategoryGroup, ensureGroupVariety, parseCategoryGroups } from './category-groups';
 import { ResponseValidatorService } from './response-validator.service';
 import { FallbackService } from './fallback.service';
 import { allergyRefusal, isAllergyRequest, withAllergyNotice } from './allergy-policy';
@@ -158,6 +159,9 @@ export class AssistantOrchestratorService {
     let intentResult: IntentResult;
     let retrievalQuery: string | undefined;
     let fallbackPayload: any = null;
+    let categoryGroups: CategoryGroup[] = [];
+    /** What the model reads as the guest's request; see where groups are read. */
+    let presetRequest: string | undefined;
     let remember: RememberAnswer = async () => undefined;
 
     try {
@@ -189,6 +193,10 @@ export class AssistantOrchestratorService {
         intentResult = this.intentParser.parseFromPayload(suggestionResult.payload);
         retrievalQuery = suggestionResult.payload.retrieval_query;
         fallbackPayload = suggestionResult.fallbackPayload;
+        categoryGroups = parseCategoryGroups(suggestionResult.payload);
+        // The search words of a grouped suggestion ("суп вок закуски") read to the model as
+        // dishes the guest insisted on; the title is what the guest actually pressed (spec 027).
+        if (categoryGroups.length) presetRequest = presetTitle(suggestionResult.title);
 
         // Words sent along with the suggestion change the answer, and allergies are never cached.
         if (!request.userMessage && !isAllergyRequest(undefined, intentResult.slots)) {
@@ -308,6 +316,7 @@ export class AssistantOrchestratorService {
         request.target,
         retrievalQuery,
         request.userMessage,
+        categoryGroups,
       );
 
       // The fixed allergy and diet wording shows each dish's composition instead of one phrase.
@@ -373,7 +382,7 @@ export class AssistantOrchestratorService {
       try {
         llmResult = await Promise.race([
           this.llmProvider.rerankAndAnswer({
-            user_request: request.userMessage ?? retrievalQuery ?? '',
+            user_request: request.userMessage ?? presetRequest ?? retrievalQuery ?? '',
             constraints: intentResult.slots,
             candidates,
             max_cards: maxCards,
@@ -425,6 +434,15 @@ export class AssistantOrchestratorService {
         const topped = topUpSelection(validationResult.sanitized.selected, shortlist, maxCards);
         validationResult.sanitized.selected = topped;
         if (topped.length) validationResult.valid = true;
+      }
+
+      // A grouped suggestion shows dishes of two groups at least (spec 027, FR-010).
+      if (categoryGroups.length) {
+        validationResult.sanitized.selected = ensureGroupVariety(
+          validationResult.sanitized.selected,
+          shortlist,
+          maxCards,
+        );
       }
 
       if (!validationResult.valid && validationResult.sanitized.selected.length === 0) {
@@ -813,6 +831,15 @@ export class AssistantOrchestratorService {
       this.logger.warn(`Failed to log request: ${err}`);
     }
   }
+}
+
+/** "🍲 Добавь что-нибудь горячее" → "Добавь что-нибудь горячее". */
+export function presetTitle(title: string | null | undefined): string | undefined {
+  const text = (title ?? '')
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || undefined;
 }
 
 /** Fewest dishes a gluten-free answer shows when the shortlist has them (spec 026, SC-002). */

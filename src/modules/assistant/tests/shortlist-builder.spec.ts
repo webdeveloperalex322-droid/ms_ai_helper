@@ -153,3 +153,165 @@ describe('ShortlistBuilderService — category without products in the city', ()
     expect(hybridRetriever.retrieve).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('ShortlistBuilderService — category groups (spec 027)', () => {
+  const product = (id: string) => ({
+    product: { id, name: id, cityProduct: { price: '300', currency: 'RUB' } },
+    score: 0.5,
+    semanticScore: 0,
+    keywordScore: 0,
+  });
+
+  function makeGroupService(lists: any[][], resolve: (value: string) => any) {
+    const hybridRetriever = {
+      retrieve: vi.fn().mockResolvedValue([]),
+      retrieveGroups: vi.fn().mockResolvedValue(lists),
+    };
+    const categoryResolver = {
+      resolve: vi.fn().mockImplementation(async (_rn: string, _t: string, v: string) => resolve(v)),
+    };
+    const service = new ShortlistBuilderService(hybridRetriever as any, categoryResolver as any);
+    return { service, hybridRetriever, categoryResolver };
+  }
+
+  const matched = (name: string) => ({
+    categoryIds: [`id-${name}`],
+    categoryNames: [name],
+    categorySlugs: [`slug-${name}`],
+    labels: [name],
+    matched: true,
+  });
+
+  it('takes the groups in turn and labels each candidate with its group', async () => {
+    const { service, hybridRetriever } = makeGroupService(
+      [[product('roll1'), product('roll2'), product('roll3')], [product('soup1')]],
+      matched,
+    );
+
+    const { candidates } = await service.buildWithContext(
+      makeIntent(),
+      RN,
+      BR,
+      TARGET,
+      'суп вок',
+      undefined,
+      [
+        { label: 'запечённые роллы', category: 'Роллы и суши', name_words: ['запеч'] },
+        { label: 'супы', category: 'Супы и салаты', name_words: ['суп'] },
+      ],
+    );
+
+    expect(hybridRetriever.retrieve).not.toHaveBeenCalled();
+    const [input, groupFilters] = hybridRetriever.retrieveGroups.mock.calls[0];
+    expect(input.query).toBe('суп вок');
+    expect(groupFilters).toEqual([
+      {
+        categoryIds: ['id-Роллы и суши'],
+        categoryNames: ['Роллы и суши'],
+        categorySlugs: ['slug-Роллы и суши'],
+        nameWords: ['запеч'],
+      },
+      {
+        categoryIds: ['id-Супы и салаты'],
+        categoryNames: ['Супы и салаты'],
+        categorySlugs: ['slug-Супы и салаты'],
+        nameWords: ['суп'],
+      },
+    ]);
+    expect(candidates.map((c) => [c.product_id, c.group])).toEqual([
+      ['roll1', 'запечённые роллы'],
+      ['soup1', 'супы'],
+      ['roll2', 'запечённые роллы'],
+      ['roll3', 'запечённые роллы'],
+    ]);
+  });
+
+  it('skips a group whose section is not in the menu', async () => {
+    const { service, hybridRetriever } = makeGroupService([[product('wok1')]], (v) =>
+      v === 'ВОК' ? matched(v) : { matched: false, categoryIds: [], labels: [] },
+    );
+
+    const { candidates } = await service.buildWithContext(
+      makeIntent(),
+      RN,
+      BR,
+      TARGET,
+      'вок',
+      undefined,
+      [
+        { label: 'пицца', category: 'Пицца на углях' },
+        { label: 'ВОК', category: 'ВОК' },
+      ],
+    );
+
+    expect(hybridRetriever.retrieveGroups.mock.calls[0][1]).toHaveLength(1);
+    expect(candidates.map((c) => c.group)).toEqual(['ВОК']);
+  });
+
+  it('keeps a group of name words only, without a section', async () => {
+    const { service, hybridRetriever, categoryResolver } = makeGroupService(
+      [[product('soup1')]],
+      matched,
+    );
+
+    await service.buildWithContext(makeIntent(), RN, BR, TARGET, 'суп', undefined, [
+      { label: 'супы', name_words: ['суп'] },
+    ]);
+
+    expect(categoryResolver.resolve).not.toHaveBeenCalled();
+    expect(hybridRetriever.retrieveGroups.mock.calls[0][1]).toEqual([{ nameWords: ['суп'] }]);
+  });
+
+  it('falls back to the plain search when no group can be used', async () => {
+    const { service, hybridRetriever } = makeGroupService([], () => ({
+      matched: false,
+      categoryIds: [],
+      labels: [],
+    }));
+
+    await service.buildWithContext(makeIntent(), RN, BR, TARGET, 'вок', undefined, [
+      { label: 'пицца', category: 'Пицца на углях' },
+    ]);
+
+    expect(hybridRetriever.retrieveGroups).not.toHaveBeenCalled();
+    expect(hybridRetriever.retrieve).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the guest filters to every group and ignores the single category slot', async () => {
+    const { service, hybridRetriever, categoryResolver } = makeGroupService(
+      [[product('soup1')]],
+      matched,
+    );
+
+    await service.buildWithContext(
+      makeIntent({ category: 'roll', budget_max: 400, spicy: false }),
+      RN,
+      BR,
+      TARGET,
+      'суп',
+      undefined,
+      [{ label: 'супы', category: 'Супы и салаты' }],
+    );
+
+    expect(categoryResolver.resolve).toHaveBeenCalledTimes(1);
+    const { filters } = hybridRetriever.retrieveGroups.mock.calls[0][0];
+    expect(filters).toMatchObject({ budgetMax: 400, spicy: false });
+    expect(filters.categoryIds).toBeUndefined();
+  });
+
+  it('drops excluded product names from the groups as well', async () => {
+    const { service } = makeGroupService([[product('Суп Мисо'), product('Суп Рамен')]], matched);
+
+    const { candidates } = await service.buildWithContext(
+      makeIntent({ excluded_product_names: ['мисо'] }),
+      RN,
+      BR,
+      TARGET,
+      'суп',
+      undefined,
+      [{ label: 'супы', category: 'Супы и салаты' }],
+    );
+
+    expect(candidates.map((c) => c.name)).toEqual(['Суп Рамен']);
+  });
+});

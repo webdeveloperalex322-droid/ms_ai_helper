@@ -130,6 +130,9 @@ const WEIGHT_RULE = `- weight — вес порции в граммах по м�
   нет, скажи, что его вес в меню не указан.
 `;
 
+const GROUPS_RULE = `- group — раздел меню, из которого взято блюдо. Выбирай блюда из разных групп.
+`;
+
 export function buildRerankMessages(input: RerankerInput) {
   const maxCards = input.max_cards ?? 5;
   // Given calories, the model quotes them in every answer, so they are sent only when asked for.
@@ -138,6 +141,8 @@ export function buildRerankMessages(input: RerankerInput) {
     input.constraints.calories_max ||
     /калор|ккал|кбжу/i.test(input.user_request);
   const withNutrition = input.candidates.some((c) => c.nutrition);
+  // A suggestion over several groups of dishes, e.g. soups, wok and baked rolls (spec 027).
+  const withGroups = input.candidates.some((c) => c.group);
   // Same as calories: the catalogue weight goes only to a question about weight or satiety.
   const withWeight =
     WEIGHT_QUESTION_RE.test(input.user_request) && input.candidates.some((c) => c.weight);
@@ -164,14 +169,19 @@ export function buildRerankMessages(input: RerankerInput) {
   составе или разнице между блюдами — назови их.
 - calories — калорийность в ккал на 100 г. Если гость спросил о ней, а её нет, скажи, что она не
   указана в меню.
-${withWeight ? WEIGHT_RULE : ''}- Если подходят не все запрошенные блюда (например, запечённый ролл с угрём только один),
-  скажи об этом и не выдавай остальные за подходящие.
+${withWeight ? WEIGHT_RULE : ''}- Если гость сам назвал, что хочет, а подходит не всё (например, запечённый ролл с угрём только
+  один), скажи об этом и не выдавай остальные за подходящие. Не пиши, что каких-то блюд нет, если
+  гость о них не спрашивал.
+- Говори о блюде только то, что видно из его названия и состава. Не пиши, с какой температурой
+  оно приедет и как его готовят, если этого нет в названии и составе.
+${withGroups ? GROUPS_RULE : ''}
 - sort в ограничениях значит, что блюда уже упорядочены: price — от самых дешёвых, calories —
   от самых лёгких. Назови первое и выбери несколько первых по порядку.
 - Пиши коротко: одно-три предложения. Выбранные блюда гость увидит карточками с названием и
   ценой, поэтому не перечисляй в тексте их все: назови одно-два или общую черту.
 - Не считай общую сумму заказа.
-- Гость не знает, как ты устроен: не упоминай кандидатов, список, переданные данные и ограничения.
+- Гость не знает, как ты устроен: не упоминай кандидатов, список, подборку, переданные данные и
+  ограничения.
   Вместо этого говори «в меню».
 ${TONE}
 ${withNutrition ? NUTRITION_RULES : ''}
@@ -271,6 +281,7 @@ function formatCandidate(candidate: ProductCandidate, n: number): string {
   if (candidate.ingredients?.length) parts.push(`ingredients=${candidate.ingredients.join(', ')}`);
   if (candidate.allergens?.length) parts.push(`allergens=${candidate.allergens.join(', ')}`);
   if (candidate.tags?.length) parts.push(`tags=${candidate.tags.join(', ')}`);
+  if (candidate.group) parts.push(`group=${candidate.group}`);
   if (candidate.calories) parts.push(`calories=${candidate.calories}`);
   if (candidate.weight) parts.push(`weight=${candidate.weight} г`);
   if (candidate.nutrition) parts.push(formatNutrition(candidate.nutrition));

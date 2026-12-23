@@ -201,3 +201,63 @@ describe('SuggestionEligibilityService — service suggestions', () => {
     expect(knowledge!.hasIndexedKnowledge).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('SuggestionEligibilityService — category groups (spec 027)', () => {
+  const grouped = (id: string, slots: Record<string, any> = {}) => ({
+    id,
+    payload: {
+      intent: 'product_recommendation',
+      slots,
+      category_groups: [
+        { label: 'супы', category: 'Супы и салаты', name_words: ['суп'] },
+        { label: 'ВОК', category: 'ВОК' },
+      ],
+    },
+    availabilityRules: RULES,
+  });
+  const matched = {
+    categoryIds: ['CAT'],
+    categoryNames: ['Раздел'],
+    categorySlugs: ['slug'],
+    labels: ['Раздел'],
+    matched: true,
+  };
+
+  it('shows the suggestion when one group has dishes in the city', async () => {
+    const { service, catalogService } = makeService({ resolved: matched });
+    catalogService.findByCity.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'wok' }]);
+
+    const eligible = await service.eligibleIds([grouped('s1')], RN, BR, TARGET);
+
+    expect(eligible.has('s1')).toBe(true);
+    expect(catalogService.findByCity.mock.calls[0][3]).toMatchObject({
+      categoryNames: ['Раздел'],
+      nameWords: ['суп'],
+    });
+  });
+
+  it('hides the suggestion when no group has dishes', async () => {
+    const { service } = makeService({ resolved: matched, products: [] });
+
+    const eligible = await service.eligibleIds([grouped('s1')], RN, BR, TARGET);
+
+    expect(eligible.size).toBe(0);
+  });
+
+  it('skips a group whose section is not in the menu', async () => {
+    const { service, catalogService } = makeService();
+
+    const eligible = await service.eligibleIds([grouped('s1')], RN, BR, TARGET);
+
+    expect(eligible.size).toBe(0);
+    expect(catalogService.findByCity).not.toHaveBeenCalled();
+  });
+
+  it('applies the slot filters to every group', async () => {
+    const { service, catalogService } = makeService({ resolved: matched });
+
+    await service.eligibleIds([grouped('s1', { budget_max: 400 })], RN, BR, TARGET);
+
+    expect(catalogService.findByCity.mock.calls[0][3]).toMatchObject({ budgetMax: 400 });
+  });
+});

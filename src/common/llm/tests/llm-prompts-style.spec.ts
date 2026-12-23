@@ -23,3 +23,22 @@ describe('ANSWER_STYLE in guest-facing prompts (spec 022)', () => {
     expect(ANSWER_STYLE.length).toBeLessThan(800);
   });
 });
+
+describe('rerank prompt: no invented facts about dishes (spec 027)', () => {
+  const system = buildRerankMessages({ user_request: '', constraints: {}, candidates: [] })[0]
+    .content;
+
+  it('forbids claims about the temperature a dish arrives at and about cooking', () => {
+    expect(system).toMatch(/температур/);
+    expect(system).toMatch(/приготовлен/);
+    expect(system).toMatch(/названи[ия] и состав/);
+  });
+
+  it('forbids saying the menu lacks dishes the guest did not ask about', () => {
+    expect(system).toMatch(/не пиши, что каких-то блюд нет/i);
+  });
+
+  it('keeps the menu wording instead of a selection', () => {
+    expect(system).toMatch(/подборк/);
+  });
+});
