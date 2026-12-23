@@ -73,6 +73,7 @@
   .card .c-name { font-weight: 600; font-size: 13px; }
   .card .c-price { color: var(--accent); font-size: 13px; margin: 2px 0; }
   .card .c-reason { color: var(--muted); font-size: 12px; }
+  .c-group { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; }
 
   /* chips */
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -358,7 +359,27 @@
     if (Array.isArray(data.cards) && data.cards.length) {
       const wrap = document.createElement('div');
       wrap.className = 'cards';
-      data.cards.forEach((c) => {
+      // Sections of the menu from `groups`; an older server without them shows one list.
+      const byId = new Map(data.cards.map((c) => [c.product_id, c]));
+      const sections = Array.isArray(data.groups) && data.groups.length
+        ? data.groups.map((g) => ({ name: g.name, cards: g.product_ids.map((id) => byId.get(id)).filter(Boolean) }))
+        : [{ name: null, cards: data.cards }];
+      const listed = new Set(sections.flatMap((s) => s.cards.map((c) => c.product_id)));
+      const rest = data.cards.filter((c) => !listed.has(c.product_id));
+      if (rest.length) sections.push({ name: null, cards: rest });
+      const ordered = [];
+      sections.forEach((sec) => {
+        if (sec.name && sections.length > 1) ordered.push({ header: sec.name });
+        sec.cards.forEach((c) => ordered.push(c));
+      });
+      ordered.forEach((c) => {
+        if (c.header) {
+          const h = document.createElement('div');
+          h.className = 'c-group';
+          h.textContent = c.header;
+          wrap.appendChild(h);
+          return;
+        }
         const card = document.createElement('div');
         card.className = 'card';
         if (c.image_url) {

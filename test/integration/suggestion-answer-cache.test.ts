@@ -5,8 +5,10 @@ import { SuggestionAnswerCacheService } from '@/modules/assistant/services/sugge
 import {
   aiLogs,
   assistantSuggestions,
+  categories,
   cities,
   cityProducts,
+  products,
   suggestionAnswerCache,
 } from '@/database/schema';
 
@@ -46,10 +48,16 @@ function build(opts: Options = {}) {
     fallbackPayload: null,
   };
 
-  const rowsFor = async (table: unknown): Promise<any[]> => {
+  const rowsFor = async (table: unknown, fields?: Record<string, unknown>): Promise<any[]> => {
     if (table === cities) return [{ isActive: true }];
     if (table === assistantSuggestions) return [suggestion];
     if (table === suggestionAnswerCache) return world.row ? [world.row] : [];
+    if (table === products && fields && 'category_name' in fields) {
+      return [{ product_id: 'p1', category_id: 'SUB-ROLL', category_name: 'Роллы' }];
+    }
+    if (table === categories) {
+      return [{ category_id: 'CAT-ROLL', slug: 'rolly', name: 'Роллы', order_index: 2 }];
+    }
     if (table === cityProducts) {
       return world.productExists
         ? [
@@ -62,17 +70,19 @@ function build(opts: Options = {}) {
     }
     return [{ total: 5 }];
   };
-  const chain = (table: unknown): any => {
+  const chain = (table: unknown, fields?: Record<string, unknown>): any => {
     const c: any = {
       innerJoin: () => c,
       where: () => c,
-      limit: () => rowsFor(table),
-      then: (ok: any, no: any) => rowsFor(table).then(ok, no),
+      limit: () => rowsFor(table, fields),
+      then: (ok: any, no: any) => rowsFor(table, fields).then(ok, no),
     };
     return c;
   };
   const db = {
-    select: () => ({ from: chain }),
+    select: (fields?: Record<string, unknown>) => ({
+      from: (table: unknown) => chain(table, fields),
+    }),
     execute: async () => {
       if (opts.cacheDown) throw new Error('db down');
       return { rows: [{ data: world.state }] };
@@ -149,6 +159,20 @@ describe('suggestion answer cache', () => {
       selectedProductIds: ['p1'],
       fallbackUsed: false,
     });
+  });
+
+  it('splits the cards by menu section, also in an answer from the cache', async () => {
+    const { click } = build();
+    const expected = [{ category_id: 'CAT-ROLL', name: 'Роллы', product_ids: ['p1'] }];
+
+    expect((await click()).groups).toEqual(expected);
+    expect((await click()).groups).toEqual(expected);
+  });
+
+  it('gives no groups to an answer without cards', async () => {
+    const { click, world } = build();
+    world.selected = [];
+    expect((await click()).groups).toEqual([]);
   });
 
   it('stores no price and reads it from the catalogue', async () => {
