@@ -107,6 +107,12 @@ export class AdminModule implements OnModuleInit {
       path.resolve(process.cwd(), 'src/modules/admin/components/nutrition-import'),
     );
 
+    // Switch in the «Активна» column of «Подсказки».
+    const enabledToggleComponent = componentLoader.add(
+      'EnabledToggle',
+      path.resolve(process.cwd(), 'src/modules/admin/components/enabled-toggle'),
+    );
+
     // AdminJS shows only translated text: the `label`s in the resource files
     // become `translations.ru` here (see locale/localize-resource.ts).
     const resources = [
@@ -120,7 +126,10 @@ export class AdminModule implements OnModuleInit {
       ),
       localizeResource(cityProductsResource(db), 'Товары в городах'),
       localizeResource(adminRulesResource(db), 'Правила ответов'),
-      localizeResource(suggestionsResource(db), 'Подсказки'),
+      localizeResource(
+        suggestionsResource(db, { enabledToggle: enabledToggleComponent }),
+        'Подсказки',
+      ),
       localizeResource(
         importJobsResource(
           db,
