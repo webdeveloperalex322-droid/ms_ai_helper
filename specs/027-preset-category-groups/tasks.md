@@ -68,7 +68,7 @@
 - [x] T024 [US4] Реализовать `hotFoodGroups(message, groups)` в `src/modules/assistant/services/category-groups.ts`
 - [x] T025 [US4] В оркестраторе для текстового запроса о блюдах: загрузить `hot_food` сети, применить `hotFoodGroups`, снять `slots.category`, взять `retrieval_query` пресета; пусто после отказов → ответ без карточек в `src/modules/assistant/services/assistant-orchestrator.service.ts`
 - [x] T026 [US4] Интеграционный тест в `test/integration/preset-category-groups.test.ts`: «без супов» → в шортлисте нет супов
-- [ ] T027 [US4] Прод: те два вопроса текстом (SC-006)
+- [x] T027 [US4] Прод: те два вопроса текстом (SC-006)
 
 ## Dependencies
 
