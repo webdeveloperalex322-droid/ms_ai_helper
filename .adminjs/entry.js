@@ -9,3 +9,5 @@ import Dashboard from '../src/modules/admin/components/dashboard'
 AdminJS.UserComponents.Dashboard = Dashboard
 import NutritionImport from '../src/modules/admin/components/nutrition-import'
 AdminJS.UserComponents.NutritionImport = NutritionImport
+import EnabledToggle from '../src/modules/admin/components/enabled-toggle'
+AdminJS.UserComponents.EnabledToggle = EnabledToggle
