@@ -156,13 +156,11 @@ function build(opts: Opts) {
 }
 
 describe('nutrition question (spec 024)', () => {
-  it('reference figures: date suffix, link to the document, log', async () => {
+  it('reference figures: no text suffix, link to the document, log', async () => {
     const { ask, logs, rerankAndAnswer } = build({ message: 'сколько калорий в супе Том Ям' });
     const answer = await ask();
 
-    expect(answer.reply_text).toBe(
-      'В Том Яме 74 ккал на 100 г.\n\nКБЖУ и состав — по справочнику сети на 17.01.2024.',
-    );
+    expect(answer.reply_text).toBe('В Том Яме 74 ккал на 100 г.');
     expect(answer.actions).toContainEqual({
       type: 'open_url',
       url: DOC.sourceUrl,
@@ -211,8 +209,7 @@ describe('nutrition question (spec 024)', () => {
     const { ask, logs } = build({ message: 'КБЖУ Том Яма', llmFails: true });
     const answer = await ask();
     expect(answer.reply_text).toBe(
-      'Суп Том Ям: 74 ккал на 100 г, белки 5,7 г, жиры 3,2 г, углеводы 4,5 г, порция 350 г.' +
-        '\n\nКБЖУ и состав — по справочнику сети на 17.01.2024.',
+      'Суп Том Ям: 74 ккал на 100 г, белки 5,7 г, жиры 3,2 г, углеводы 4,5 г, порция 350 г.',
     );
     expect(answer.cards.map((c) => c.product_id)).toEqual(['p1']);
     expect(logs[0].validationStatus).toBe('llm_timeout');
@@ -260,13 +257,14 @@ describe('nutrition question (spec 024)', () => {
     expect(answer.reply_text).toBe('Попробуйте Том Ям.');
   });
 
-  it('composition answer carries the document date', async () => {
+  it('composition answer: no reference suffix, link to the document', async () => {
     const { ask } = build({
       message: 'что входит в Том Ям',
       reply: 'В Том Яме креветка, кальмар и шампиньоны.',
     });
     const answer = await ask();
-    expect(answer.reply_text).toContain('по справочнику сети на 17.01.2024');
+    expect(answer.reply_text).toBe('В Том Яме креветка, кальмар и шампиньоны.');
+    expect(answer.actions).toContainEqual(expect.objectContaining({ type: 'open_url' }));
   });
 
   it('allergy wording is unchanged and skips the reference (FR-011)', async () => {

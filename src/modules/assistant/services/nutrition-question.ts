@@ -155,14 +155,6 @@ export function formatFigure(value: number): string {
   return String(rounded).replace('.', ',');
 }
 
-/** "17.01.2024" from "2024-01-17". */
-export function formatDocumentDate(date: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
-  return m ? `${m[3]}.${m[2]}.${m[1]}` : date;
-}
-
-export const referenceSuffix = (doc: NutritionDocumentInfo) =>
-  `КБЖУ и состав — по справочнику сети на ${formatDocumentDate(doc.date)}.`;
 export const CATALOG_SUFFIX = 'Калорийность указана по карточке товара.';
 export const noDataText = (phone: string) =>
   `Данных о калорийности этого блюда у нас нет. Состав и пищевую ценность можно уточнить по телефону ${phone}.`;
@@ -239,20 +231,21 @@ export interface NutritionNoticeInput {
 }
 
 /**
- * Appends the source suffixes and the link to the document (code, not the
- * model, writes them): reference figures → date of the document; catalogue
- * figures → "по карточке товара"; nothing anywhere → no-data text and phone.
+ * Appends the source notes and the link to the document (code, not the
+ * model, writes them): reference figures → only the link to the document (no
+ * text suffix); catalogue figures → "по карточке товара"; nothing anywhere →
+ * no-data text and phone.
  */
 export function withNutritionNotice<
   T extends { reply_text: string; actions: Array<Record<string, unknown>> },
 >(answer: T, input: NutritionNoticeInput): T {
   const sources = new Set(input.matches.map((m) => m.source));
+  const hasReference = sources.has('reference') && !!input.doc;
   const hasCatalogFigures = input.matches.some((m) => m.source === 'catalog' && m.catalog?.kcal);
   const suffixes: string[] = [];
 
-  if (sources.has('reference') && input.doc) suffixes.push(referenceSuffix(input.doc));
   if (hasCatalogFigures) suffixes.push(CATALOG_SUFFIX);
-  const noData = suffixes.length === 0;
+  const noData = !hasReference && !hasCatalogFigures;
   if (noData && !answer.reply_text.includes(input.phone)) suffixes.push(noDataText(input.phone));
 
   const link = input.doc

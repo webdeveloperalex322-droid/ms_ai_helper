@@ -258,9 +258,10 @@ export class AssistantOrchestratorService {
         retrievalQuery = suggestionResult.payload.retrieval_query;
         fallbackPayload = suggestionResult.fallbackPayload;
         categoryGroups = parseCategoryGroups(suggestionResult.payload);
-        // The search words of a grouped suggestion ("суп вок закуски") read to the model as
-        // dishes the guest insisted on; the title is what the guest actually pressed (spec 027).
-        if (categoryGroups.length) presetRequest = presetTitle(suggestionResult.title);
+        // The search words ("суп вок закуски", "роллы с креветкой tempura") read to the model as
+        // dishes the guest insisted on, so it drops everything else; the title is what the guest
+        // actually pressed (spec 027).
+        presetRequest = presetTitle(suggestionResult.title);
 
         // Words sent along with the suggestion change the answer, and allergies are never cached.
         if (!request.userMessage && !isAllergyRequest(undefined, intentResult.slots)) {
@@ -482,7 +483,10 @@ export class AssistantOrchestratorService {
         llmResult = await Promise.race([
           this.llmProvider.rerankAndAnswer({
             user_request: request.userMessage ?? presetRequest ?? retrievalQuery ?? '',
-            constraints: intentResult.slots,
+            constraints:
+              request.suggestionId && !request.userMessage
+                ? withoutPresetBudget(intentResult.slots)
+                : intentResult.slots,
             candidates,
             max_cards: maxCards,
           }),
@@ -958,6 +962,19 @@ export class AssistantOrchestratorService {
 }
 
 /** "🍲 Добавь что-нибудь горячее" → "Добавь что-нибудь горячее". */
+/**
+ * A suggestion's budget was set by whoever wrote it, not by the guest, yet the model quoted it
+ * ("до 700 ₽"); the search has already applied it. The head count stays: without it "Обед в офис"
+ * got a one-person set and onigiri (ADR-043).
+ */
+export function withoutPresetBudget<T extends { budget_max?: unknown }>(
+  slots: T,
+): Omit<T, 'budget_max'> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { budget_max, ...rest } = slots;
+  return rest;
+}
+
 export function presetTitle(title: string | null | undefined): string | undefined {
   const text = (title ?? '')
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, '')

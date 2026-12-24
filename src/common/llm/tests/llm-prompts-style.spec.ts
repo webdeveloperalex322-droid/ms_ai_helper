@@ -42,3 +42,25 @@ describe('rerank prompt: no invented facts about dishes (spec 027)', () => {
     expect(system).toMatch(/подборк/);
   });
 });
+
+describe('rerank prompt: the text does not retell the cards (2026-12-24)', () => {
+  const system = buildRerankMessages({ user_request: '', constraints: {}, candidates: [] })[0]
+    .content;
+
+  it('tells the model the cards already carry name, price and composition', () => {
+    expect(system).toMatch(/карточками с названием, ценой и\s+составом/);
+    expect(system).toMatch(/не пиши цены, состав и список блюд/i);
+  });
+
+  it('asks for what the dishes share instead of a list', () => {
+    expect(system).toMatch(/что объединяет выбранные блюда/);
+  });
+
+  it('keeps preset numbers the guest never typed out of the text', () => {
+    expect(system).toMatch(/число людей и бюджет/i);
+  });
+
+  it('no longer reads as an order to write prices', () => {
+    expect(system).not.toMatch(/Цены пиши со знаком/);
+  });
+});

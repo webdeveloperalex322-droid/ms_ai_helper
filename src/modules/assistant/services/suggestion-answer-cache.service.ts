@@ -61,7 +61,8 @@ export class SuggestionAnswerCacheService {
    */
   async fingerprint(
     key: SuggestionCacheKey,
-    suggestion: Pick<AssistantSuggestion, 'payload'>,
+    // The title is what the model reads as the guest's request, so renaming one changes the answer.
+    suggestion: Pick<AssistantSuggestion, 'payload'> & { title?: string | null },
   ): Promise<string | null> {
     if (this.ttlHours() <= 0) return null;
 
@@ -77,6 +78,7 @@ export class SuggestionAnswerCacheService {
         PROMPT_VERSION,
         ANSWER_SETTINGS.map((name) => this.config.get(name) ?? null),
         suggestion.payload,
+        suggestion.title ?? null,
         result.rows[0],
       ]);
     } catch (err) {

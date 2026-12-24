@@ -91,7 +91,7 @@ Questions about delivery, payment, bonuses, promotions, restaurant addresses/hou
 
 ### Nutrition questions (calories, macros, composition of a dish)
 
-Answered on the product path, not the info branch: after the shortlist, `NutritionReferenceService` matches the first 5 candidates to the network's reference document (`modules/nutrition/`, tables `nutrition_documents` / `nutrition_items`, loaded by `pnpm nutrition:extract` + `pnpm nutrition:import`) and attaches `candidate.nutrition`. Code, not the model, appends the document date or «по карточке товара» and the `open_url` to the PDF; a number the model invents → deterministic template (`nutrition_guard`). Picking light dishes (`calories_max`, `sort=calories`) and allergy questions stay on the catalogue. See spec `024-nutrition-reference`, ADR-033.
+Answered on the product path, not the info branch: after the shortlist, `NutritionReferenceService` matches the first 5 candidates to the network's reference document (`modules/nutrition/`, tables `nutrition_documents` / `nutrition_items`, loaded by `pnpm nutrition:extract` + `pnpm nutrition:import`) and attaches `candidate.nutrition`. Code, not the model, appends «по карточке товара» (catalogue figures only; reference figures get no text suffix, ADR-037) and the `open_url` to the PDF; a number the model invents → deterministic template (`nutrition_guard`). Picking light dishes (`calories_max`, `sort=calories`) and allergy questions stay on the catalogue. See spec `024-nutrition-reference`, ADR-033.
 
 ### Other modules
 

@@ -133,7 +133,7 @@ const SUGGESTIONS: SuggestionSeed[] = [
     payload: {
       intent: 'product_recommendation',
       slots: { category: 'roll', preferred_ingredients: ['креветка'] },
-      retrieval_query: 'роллы с креветкой tempura',
+      retrieval_query: 'роллы с креветкой',
     },
     fallbackPayload: {
       reply_text: 'Сейчас нет роллов с креветкой в вашем городе.',

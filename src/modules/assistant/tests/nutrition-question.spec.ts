@@ -226,11 +226,9 @@ describe('checkNutritionNumbers', () => {
 describe('withNutritionNotice', () => {
   const base = { reply_text: 'В Том Яме 74 ккал на 100 г.', actions: [] as any[] };
 
-  it('reference: date suffix and link to the document', () => {
+  it('reference: no text suffix, only the link to the document', () => {
     const out = withNutritionNotice(base, { matches: [reference()], doc: DOC, phone: PHONE });
-    expect(out.reply_text).toBe(
-      'В Том Яме 74 ккал на 100 г.\n\nКБЖУ и состав — по справочнику сети на 17.01.2024.',
-    );
+    expect(out.reply_text).toBe('В Том Яме 74 ккал на 100 г.');
     expect(out.actions).toEqual([
       { type: 'open_url', url: DOC.sourceUrl, title: 'Калорийность и состав' },
     ]);
@@ -242,14 +240,13 @@ describe('withNutritionNotice', () => {
     expect(out.actions).toEqual([]);
   });
 
-  it('mixed: both suffixes and the link', () => {
+  it('mixed: card suffix only, and the link', () => {
     const out = withNutritionNotice(base, {
       matches: [reference(), catalog],
       doc: DOC,
       phone: PHONE,
     });
-    expect(out.reply_text).toContain('по справочнику сети на 17.01.2024');
-    expect(out.reply_text).toContain(CATALOG_SUFFIX);
+    expect(out.reply_text).toBe(`В Том Яме 74 ккал на 100 г.\n\n${CATALOG_SUFFIX}`);
     expect(out.actions).toHaveLength(1);
   });
 
