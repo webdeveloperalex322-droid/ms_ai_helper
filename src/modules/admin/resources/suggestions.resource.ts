@@ -1,3 +1,14 @@
+import { jsonFieldsBeforeHook, type JsonFieldRules } from './json-fields';
+
+/** jsonb columns of `assistant_suggestions`, edited as JSON text (components/json-field). */
+export const SUGGESTION_JSON_FIELDS: JsonFieldRules = {
+  payload: { shape: 'object', nullable: false },
+  availability_rules: { shape: 'object', nullable: false },
+  fallback_payload: { shape: 'object', nullable: true },
+  allowed_br: { shape: 'array', nullable: true },
+  screen_contexts: { shape: 'array', nullable: true },
+};
+
 interface ToggleRequest {
   method?: string;
   payload?: Record<string, unknown> | null;
@@ -53,12 +64,27 @@ export async function toggleSuggestionEnabled(
   };
 }
 
-export function suggestionsResource(db: any, components: { enabledToggle?: string } = {}) {
+export function suggestionsResource(
+  db: any,
+  components: { enabledToggle?: string; jsonField?: string } = {},
+  ValidationError?: Parameters<typeof jsonFieldsBeforeHook>[1],
+) {
+  const jsonBefore = jsonFieldsBeforeHook(SUGGESTION_JSON_FIELDS, ValidationError);
+  const json = (label: string) => ({
+    label,
+    type: 'textarea' as const,
+    ...(components.jsonField
+      ? { components: { edit: components.jsonField, show: components.jsonField } }
+      : {}),
+  });
+
   return {
     resource: db.table('assistant_suggestions'),
     options: {
       navigation: { name: 'Подсказки', icon: 'Chat' },
       actions: {
+        new: { before: jsonBefore },
+        edit: { before: jsonBefore },
         toggleEnabled: {
           actionType: 'record',
           label: 'Включить / выключить',
@@ -119,14 +145,14 @@ export function suggestionsResource(db: any, components: { enabledToggle?: strin
         },
         sort_order: { label: 'Порядок сортировки' },
         screen_context: { label: 'Контекст экрана' },
-        screen_contexts: { label: 'Контексты экрана (JSON)', type: 'textarea' },
+        screen_contexts: json('Контексты экрана (JSON)'),
         target: { label: 'Платформа' },
         active_from: { label: 'Активна с' },
         active_to: { label: 'Активна по' },
-        allowed_br: { label: 'Разрешённые города (JSON)', type: 'textarea' },
-        payload: { label: 'Payload (JSON)', type: 'textarea' },
-        availability_rules: { label: 'Правила видимости (JSON)', type: 'textarea' },
-        fallback_payload: { label: 'Fallback payload (JSON)', type: 'textarea' },
+        allowed_br: json('Разрешённые города (JSON)'),
+        payload: json('Payload (JSON)'),
+        availability_rules: json('Правила видимости (JSON)'),
+        fallback_payload: json('Fallback payload (JSON)'),
         created_at: { label: 'Создана' },
         updated_at: { label: 'Обновлена' },
       },

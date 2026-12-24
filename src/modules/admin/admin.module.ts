@@ -72,7 +72,7 @@ export class AdminModule implements OnModuleInit {
     const dbUrlParsed = new URL(databaseUrl);
     const database = dbUrlParsed.pathname.slice(1);
 
-    const { default: AdminJS, ComponentLoader } = await esmImport('adminjs');
+    const { default: AdminJS, ComponentLoader, ValidationError } = await esmImport('adminjs');
     const { Database, Resource, Adapter } = await esmImport('@adminjs/sql');
     const { buildAuthenticatedRouter } = await esmImport('@adminjs/fastify');
 
@@ -113,6 +113,12 @@ export class AdminModule implements OnModuleInit {
       path.resolve(process.cwd(), 'src/modules/admin/components/enabled-toggle'),
     );
 
+    // jsonb columns as formatted JSON: a plain textarea shows them empty (json-fields.ts).
+    const jsonFieldComponent = componentLoader.add(
+      'JsonField',
+      path.resolve(process.cwd(), 'src/modules/admin/components/json-field'),
+    );
+
     // AdminJS shows only translated text: the `label`s in the resource files
     // become `translations.ru` here (see locale/localize-resource.ts).
     const resources = [
@@ -127,7 +133,11 @@ export class AdminModule implements OnModuleInit {
       localizeResource(cityProductsResource(db), 'Товары в городах'),
       localizeResource(adminRulesResource(db), 'Правила ответов'),
       localizeResource(
-        suggestionsResource(db, { enabledToggle: enabledToggleComponent }),
+        suggestionsResource(
+          db,
+          { enabledToggle: enabledToggleComponent, jsonField: jsonFieldComponent },
+          ValidationError,
+        ),
         'Подсказки',
       ),
       localizeResource(

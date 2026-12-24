@@ -68,5 +68,44 @@ describe('suggestionsResource', () => {
   it('works without components (tests, scripts)', () => {
     const config = suggestionsResource(fakeDb);
     expect((config.options.properties as any).enabled.components).toBeUndefined();
+    expect((config.options.properties as any).payload.components).toBeUndefined();
+  });
+
+  it('edits the jsonb columns with the JSON editor', () => {
+    const config = suggestionsResource(fakeDb, { jsonField: 'JsonField' });
+    const props = config.options.properties as any;
+    for (const column of ['payload', 'availability_rules', 'fallback_payload', 'allowed_br']) {
+      expect(props[column].components).toEqual({ edit: 'JsonField', show: 'JsonField' });
+    }
+  });
+
+  it('parses the JSON text before saving and refuses broken JSON', async () => {
+    class FakeValidationError extends Error {
+      constructor(public propertyErrors: Record<string, { message: string }>) {
+        super('invalid');
+      }
+    }
+    const config = suggestionsResource(fakeDb, {}, FakeValidationError as any);
+    const before = (config.options as any).actions.edit.before;
+
+    const saved = await before({
+      method: 'post',
+      payload: {
+        title: 'До 1000',
+        payload: '{"intent":"product_recommendation","retrieval_query":"недорого"}',
+        'payload.intent': 'product_recommendation',
+      },
+    });
+    expect(saved.payload).toEqual({
+      title: 'До 1000',
+      payload: '{"intent":"product_recommendation","retrieval_query":"недорого"}',
+    });
+
+    await expect(
+      before({ method: 'post', payload: { payload: '{ broken' } }),
+    ).rejects.toBeInstanceOf(FakeValidationError);
+    // Opening the form (GET) passes through.
+    const get = { method: 'get', payload: null };
+    expect(await before(get)).toBe(get);
   });
 });

@@ -11,3 +11,5 @@ import NutritionImport from '../src/modules/admin/components/nutrition-import'
 AdminJS.UserComponents.NutritionImport = NutritionImport
 import EnabledToggle from '../src/modules/admin/components/enabled-toggle'
 AdminJS.UserComponents.EnabledToggle = EnabledToggle
+import JsonField from '../src/modules/admin/components/json-field'
+AdminJS.UserComponents.JsonField = JsonField
