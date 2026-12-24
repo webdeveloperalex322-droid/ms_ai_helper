@@ -4,6 +4,7 @@ import { createHash } from 'crypto';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { buildKnowledgeAnswerMessages, buildRerankMessages } from '../../../common/llm/llm-prompts';
 import { DATABASE_TOKEN, DrizzleDB } from '../../../database/database.module';
+import { DEFAULT_GROUP_LIMITS } from './category-groups';
 import {
   suggestionAnswerCache,
   type AssistantSuggestion,
@@ -36,6 +37,14 @@ const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 /** Taken from the prompts themselves, so editing one cannot leave old answers in use. */
 const PROMPT_VERSION = sha256([
   buildRerankMessages({ user_request: '', constraints: {}, candidates: [] }),
+  // The group rule appears only with grouped candidates; with the default limits it also covers
+  // a change of those defaults (spec 029, FR-013), as long as no row of «Правила ответов» sets them.
+  buildRerankMessages({
+    user_request: '',
+    constraints: {},
+    candidates: [{ product_id: '', name: '', price: 0, currency: 'RUB', group: 'g' }],
+    group_limits: DEFAULT_GROUP_LIMITS,
+  }),
   buildKnowledgeAnswerMessages({ question: '', passages: [] }),
 ]);
 
