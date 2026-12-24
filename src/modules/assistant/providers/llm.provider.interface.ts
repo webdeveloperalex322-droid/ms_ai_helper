@@ -88,6 +88,8 @@ export interface RerankerInput {
   constraints: Record<string, any>;
   candidates: ProductCandidate[];
   max_cards?: number;
+  /** Suggestion with category groups: sections and dishes per section to aim for (spec 029). */
+  group_limits?: { minGroups: number; maxGroups: number; perGroup: number };
 }
 
 export interface LLMRerankerResult {

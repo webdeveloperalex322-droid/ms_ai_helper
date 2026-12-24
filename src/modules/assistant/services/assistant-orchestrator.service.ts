@@ -14,7 +14,9 @@ import { IntentSlotParserService } from './intent-slot-parser.service';
 import { ShortlistBuilderService } from './shortlist-builder.service';
 import {
   CategoryGroup,
-  ensureGroupVariety,
+  applyGroupLimits,
+  DEFAULT_GROUP_LIMITS,
+  type GroupLimits,
   hotFoodGroups,
   parseCategoryGroups,
 } from './category-groups';
@@ -58,6 +60,7 @@ import {
 } from './nutrition-question';
 import { eq, and, count, inArray } from 'drizzle-orm';
 import { groupCards, type CardGroup } from './card-groups';
+import { AdminRulesService } from '../../admin-config/services/admin-rules.service';
 import { randomUUID } from 'crypto';
 
 const DEFAULT_SUPPORT_PHONE = '8 (800) 707-55-50';
@@ -135,7 +138,15 @@ export class AssistantOrchestratorService {
     private readonly infoAnswer: InfoAnswerService,
     private readonly answerCache: SuggestionAnswerCacheService,
     @Optional() private readonly nutrition?: NutritionReferenceService,
+    @Optional() private readonly adminRules?: AdminRulesService,
   ) {}
+
+  /** Limits of a grouped suggestion's answer from «Правила ответов» (spec 029). */
+  private async groupLimitsFor(rn: string, target: string): Promise<GroupLimits> {
+    return this.adminRules
+      ? this.adminRules.getGroupLimits(rn, target)
+      : { ...DEFAULT_GROUP_LIMITS };
+  }
 
   async handle(request: AssistantRequest): Promise<AssistantResponse & { groups: CardGroup[] }> {
     const answer = await this.answer(request);
@@ -408,6 +419,11 @@ export class AssistantOrchestratorService {
       const slots = intentResult.slots;
       const isAllergy = isAllergyRequest(request.userMessage, slots);
 
+      // A grouped suggestion answers with several sections, several dishes each (spec 029).
+      const groupLimits = categoryGroups.length
+        ? await this.groupLimitsFor(request.rn, request.target)
+        : undefined;
+
       // 3. Build shortlist
       const { candidates: shortlist, categoryLabel } = await this.shortlistBuilder.buildWithContext(
         intentResult,
@@ -417,6 +433,7 @@ export class AssistantOrchestratorService {
         retrievalQuery,
         request.userMessage,
         categoryGroups,
+        groupLimits,
       );
 
       // The fixed allergy and diet wording shows each dish's composition instead of one phrase.
@@ -476,7 +493,12 @@ export class AssistantOrchestratorService {
 
       // 4. LLM rerank
       let llmResult;
-      const maxCards = this.config.get<number>('MAX_CARDS_IN_RESPONSE') ?? 5;
+      // With groups the answer holds up to sections × dishes; the model picks two per section and
+      // the code fills the rest from the shortlist, which keeps its answer short (spec 029, R1).
+      const maxCards = groupLimits
+        ? groupLimits.maxGroups * groupLimits.perGroup
+        : (this.config.get<number>('MAX_CARDS_IN_RESPONSE') ?? 5);
+      const modelCards = groupLimits ? Math.min(maxCards, groupLimits.maxGroups * 2) : maxCards;
       const llmTimeout = this.config.get<number>('LLM_TIMEOUT_MS') ?? 6000;
 
       try {
@@ -488,7 +510,8 @@ export class AssistantOrchestratorService {
                 ? withoutPresetBudget(intentResult.slots)
                 : intentResult.slots,
             candidates,
-            max_cards: maxCards,
+            max_cards: modelCards,
+            ...(groupLimits ? { group_limits: groupLimits } : {}),
           }),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('LLM timeout')), llmTimeout),
@@ -539,12 +562,12 @@ export class AssistantOrchestratorService {
         if (topped.length) validationResult.valid = true;
       }
 
-      // A grouped suggestion shows dishes of two groups at least (spec 027, FR-010).
-      if (categoryGroups.length) {
-        validationResult.sanitized.selected = ensureGroupVariety(
+      // A grouped suggestion: sections and dishes per section brought to the limits (spec 029).
+      if (groupLimits) {
+        validationResult.sanitized.selected = applyGroupLimits(
           validationResult.sanitized.selected,
           shortlist,
-          maxCards,
+          groupLimits,
         );
       }
 

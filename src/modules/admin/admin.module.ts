@@ -131,7 +131,10 @@ export class AdminModule implements OnModuleInit {
         'Товары',
       ),
       localizeResource(cityProductsResource(db), 'Товары в городах'),
-      localizeResource(adminRulesResource(db), 'Правила ответов'),
+      localizeResource(
+        adminRulesResource(db, { jsonField: jsonFieldComponent }, ValidationError),
+        'Правила ответов',
+      ),
       localizeResource(
         suggestionsResource(
           db,

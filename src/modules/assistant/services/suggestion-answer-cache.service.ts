@@ -140,7 +140,8 @@ export class SuggestionAnswerCacheService {
   private rulesState({ rn, target }: SuggestionCacheKey): SQL {
     return sql`(
       select md5(string_agg(row(r.br, r.tone, r.max_cards_in_response, r.banned_phrases,
-        r.fallback_templates)::text, '' order by r.id))
+        r.fallback_templates, r.min_answer_groups, r.max_answer_groups,
+        r.max_cards_per_group)::text, '' order by r.id))
       from admin_rules r where r.rn = ${rn} and r.target = ${target})`;
   }
 

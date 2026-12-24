@@ -1,3 +1,4 @@
+import { AdminConfigModule } from '../admin-config/admin-config.module';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AssistantController } from './controllers/assistant.controller';
@@ -18,7 +19,14 @@ import { SiteKnowledgeModule } from '../site-knowledge/site-knowledge.module';
 import { NutritionModule } from '../nutrition/nutrition.module';
 
 @Module({
-  imports: [RagModule, CatalogModule, AnalyticsModule, SiteKnowledgeModule, NutritionModule],
+  imports: [
+    RagModule,
+    CatalogModule,
+    AnalyticsModule,
+    SiteKnowledgeModule,
+    NutritionModule,
+    AdminConfigModule,
+  ],
   controllers: [AssistantController],
   providers: [
     {

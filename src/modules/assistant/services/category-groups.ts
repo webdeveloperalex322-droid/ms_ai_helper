@@ -72,30 +72,82 @@ export function interleaveGroups<T>(
   return result;
 }
 
+/** How a suggestion with category groups answers (spec 029); set in «Правила ответов». */
+export interface GroupLimits {
+  /** Sections at least, when the shortlist has that many. */
+  minGroups: number;
+  /** Sections at most. */
+  maxGroups: number;
+  /** Dishes per section at most. */
+  perGroup: number;
+}
+
+export const DEFAULT_GROUP_LIMITS: GroupLimits = { minGroups: 4, maxGroups: 5, perGroup: 6 };
+
 /**
- * A grouped suggestion answers with dishes of at least two groups when the shortlist has them
- * (FR-010): the model does not always follow the prompt, so the code makes sure. With a free
- * place the best dish of another group is added, otherwise it replaces the last pick.
+ * Brings the model's pick for a grouped suggestion to the limits (spec 029, replaces FR-010 of
+ * spec 027): sections in the order the model picked them, past `maxGroups` dropped; while there
+ * are fewer than `minGroups`, the next sections by shortlist rank are added; each section keeps
+ * the model's first picks up to `perGroup` and is filled with the best shortlist dishes of that
+ * section. No dish twice; only shortlist dishes, so every catalogue filter already holds.
  */
-export function ensureGroupVariety<T extends { product_id: string; reason: string }>(
+export function applyGroupLimits<T extends { product_id: string; reason: string }>(
   selected: T[],
   shortlist: Array<{ product_id: string; group?: string }>,
-  maxCards: number,
+  limits: GroupLimits,
 ): Array<T | { product_id: string; reason: string }> {
-  if (!selected.length) return selected;
+  const groupOf = new Map(
+    shortlist.filter((c) => c.group).map((c) => [c.product_id, c.group!] as const),
+  );
+  if (!selected.length || !groupOf.size) return selected;
 
-  const groupOf = new Map(shortlist.map((c) => [c.product_id, c.group]));
-  const picked = new Set(selected.map((s) => groupOf.get(s.product_id)));
-  if (picked.size !== 1) return selected;
-  const [only] = picked;
-  if (!only) return selected;
+  const perGroup = Math.max(1, limits.perGroup);
+  const maxGroups = Math.max(1, limits.maxGroups);
+  const minGroups = Math.min(Math.max(1, limits.minGroups), maxGroups);
 
-  const taken = new Set(selected.map((s) => s.product_id));
-  const other = shortlist.find((c) => c.group && c.group !== only && !taken.has(c.product_id));
-  if (!other) return selected;
+  const order: string[] = [];
+  const picks = new Map<string, Array<T | { product_id: string; reason: string }>>();
+  const taken = new Set<string>();
+  const ungrouped: T[] = [];
 
-  const added = { product_id: other.product_id, reason: other.group! };
-  return selected.length < maxCards ? [...selected, added] : [...selected.slice(0, -1), added];
+  for (const item of selected) {
+    if (taken.has(item.product_id)) continue;
+    const group = groupOf.get(item.product_id);
+    if (!group) {
+      taken.add(item.product_id);
+      ungrouped.push(item);
+      continue;
+    }
+    if (!picks.has(group)) {
+      if (order.length >= maxGroups) continue;
+      order.push(group);
+      picks.set(group, []);
+    }
+    const list = picks.get(group)!;
+    if (list.length >= perGroup) continue;
+    list.push(item);
+    taken.add(item.product_id);
+  }
+
+  for (const candidate of shortlist) {
+    if (order.length >= minGroups) break;
+    const group = candidate.group;
+    if (group && !picks.has(group)) {
+      order.push(group);
+      picks.set(group, []);
+    }
+  }
+
+  for (const candidate of shortlist) {
+    const group = candidate.group;
+    if (!group || taken.has(candidate.product_id)) continue;
+    const list = picks.get(group);
+    if (!list || list.length >= perGroup) continue;
+    list.push({ product_id: candidate.product_id, reason: group });
+    taken.add(candidate.product_id);
+  }
+
+  return [...order.flatMap((group) => picks.get(group)!), ...ungrouped];
 }
 
 const fold = (value: string) => value.toLowerCase().replace(/ё/g, 'е');

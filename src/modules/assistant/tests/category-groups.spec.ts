@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   CategoryGroup,
-  ensureGroupVariety,
+  applyGroupLimits,
   hotFoodGroups,
   interleaveGroups,
   parseCategoryGroups,
@@ -86,51 +86,87 @@ describe('interleaveGroups', () => {
   });
 });
 
-describe('ensureGroupVariety', () => {
+describe('applyGroupLimits', () => {
+  // Shortlist order is the search rank within the interleaved groups.
   const shortlist = [
     { product_id: 'r1', group: 'роллы' },
     { product_id: 's1', group: 'супы' },
-    { product_id: 'r2', group: 'роллы' },
     { product_id: 'w1', group: 'ВОК' },
+    { product_id: 'k1', group: 'закуски' },
+    { product_id: 'p1', group: 'пицца' },
+    { product_id: 'c1', group: 'сеты' },
+    { product_id: 'r2', group: 'роллы' },
+    { product_id: 's2', group: 'супы' },
+    { product_id: 'w2', group: 'ВОК' },
     { product_id: 'r3', group: 'роллы' },
+    { product_id: 'r4', group: 'роллы' },
   ];
+  const limits = { minGroups: 4, maxGroups: 5, perGroup: 2 };
   const pick = (...pids: string[]) => pids.map((product_id) => ({ product_id, reason: 'x' }));
+  const ids = (list: Array<{ product_id: string }>) => list.map((s) => s.product_id);
 
-  it('replaces the last pick with the best dish of another group when all come from one', () => {
-    const result = ensureGroupVariety(pick('r1', 'r2', 'r3'), shortlist, 3);
-    expect(result.map((s) => s.product_id)).toEqual(['r1', 'r2', 's1']);
+  it('adds groups by shortlist rank up to the minimum and fills every group', () => {
+    expect(ids(applyGroupLimits(pick('w2', 'r3'), shortlist, limits))).toEqual([
+      'w2',
+      'w1', // ВОК: the model's pick first, then the best by search
+      'r3',
+      'r1',
+      's1',
+      's2',
+      'k1',
+    ]);
   });
 
-  it('adds the dish instead when there is a free place', () => {
-    const result = ensureGroupVariety(pick('r1', 'r2'), shortlist, 5);
-    expect(result.map((s) => s.product_id)).toEqual(['r1', 'r2', 's1']);
+  it('keeps the first picks of the model within a group', () => {
+    const result = ids(
+      applyGroupLimits(pick('r4', 'r3', 'r2', 's1', 'w1', 'k1'), shortlist, limits),
+    );
+    expect(result.slice(0, 2)).toEqual(['r4', 'r3']);
+    expect(result).not.toContain('r2');
   });
 
-  it('leaves a selection from two groups alone', () => {
-    const selected = pick('r1', 'w1');
-    expect(ensureGroupVariety(selected, shortlist, 5)).toBe(selected);
+  it('drops groups past the maximum, keeping the ones the model put first', () => {
+    const result = applyGroupLimits(pick('c1', 'p1', 'k1', 'w1', 's1', 'r1'), shortlist, {
+      minGroups: 4,
+      maxGroups: 5,
+      perGroup: 1,
+    });
+    expect(ids(result)).toEqual(['c1', 'p1', 'k1', 'w1', 's1']);
   });
 
-  it('leaves the selection alone when the shortlist has one group or no groups', () => {
-    const single = pick('r1', 'r2');
-    expect(
-      ensureGroupVariety(
-        single,
-        shortlist.filter((c) => c.group === 'роллы'),
-        5,
-      ),
-    ).toBe(single);
+  it('never repeats a dish', () => {
+    const result = ids(
+      applyGroupLimits(pick('r1', 'r1', 's1'), shortlist, { ...limits, perGroup: 6 }),
+    );
+    expect(new Set(result).size).toBe(result.length);
+  });
+
+  it('shows as many groups as the shortlist has', () => {
+    const two = shortlist.filter((c) => c.group === 'роллы' || c.group === 'супы');
+    expect(ids(applyGroupLimits(pick('r1'), two, limits))).toEqual(['r1', 'r2', 's1', 's2']);
+  });
+
+  it('caps the minimum at the maximum', () => {
+    const result = applyGroupLimits(pick('r1'), shortlist, {
+      minGroups: 4,
+      maxGroups: 2,
+      perGroup: 1,
+    });
+    expect(ids(result)).toEqual(['r1', 's1']);
+  });
+
+  it('leaves the selection alone without groups or without picks', () => {
     const plain = [{ product_id: 'r1' }, { product_id: 's1' }];
-    expect(ensureGroupVariety(single, plain, 5)).toBe(single);
+    const selected = pick('r1');
+    expect(applyGroupLimits(selected, plain, limits)).toBe(selected);
+    expect(applyGroupLimits([], shortlist, limits)).toEqual([]);
   });
 
-  it('leaves an empty selection alone', () => {
-    expect(ensureGroupVariety([], shortlist, 5)).toEqual([]);
-  });
-
-  it('gives the added dish a reason naming its group', () => {
-    const [, , added] = ensureGroupVariety(pick('r1', 'r2'), shortlist, 5);
-    expect(added.reason).toBe('супы');
+  it('gives an added dish a reason naming its group', () => {
+    const added = applyGroupLimits(pick('r1'), shortlist, limits).find(
+      (s) => s.product_id === 's1',
+    );
+    expect(added?.reason).toBe('супы');
   });
 });
 

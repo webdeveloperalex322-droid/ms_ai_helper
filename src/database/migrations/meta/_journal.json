@@ -85,6 +85,13 @@
       "when": 1797860519279,
       "tag": "0011_romantic_moonstone",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798117502350,
+      "tag": "0012_dry_ezekiel_stane",
+      "breakpoints": true
     }
   ]
 }

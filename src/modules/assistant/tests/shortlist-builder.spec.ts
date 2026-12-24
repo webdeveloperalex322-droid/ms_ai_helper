@@ -315,3 +315,14 @@ describe('ShortlistBuilderService — category groups (spec 027)', () => {
     expect(candidates.map((c) => c.name)).toEqual(['Суп Рамен']);
   });
 });
+
+describe('groupedShortlistSize (spec 029)', () => {
+  it('makes room for perGroup dishes of every group, between 30 and 60', async () => {
+    const { groupedShortlistSize } = await import('../services/shortlist-builder.service');
+    const limits = { minGroups: 4, maxGroups: 5, perGroup: 6 };
+    expect(groupedShortlistSize(8, limits)).toBe(48);
+    expect(groupedShortlistSize(4, limits)).toBe(30);
+    expect(groupedShortlistSize(20, limits)).toBe(60);
+    expect(groupedShortlistSize(8)).toBe(30);
+  });
+});

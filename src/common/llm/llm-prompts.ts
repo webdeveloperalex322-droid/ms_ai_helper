@@ -133,6 +133,14 @@ const WEIGHT_RULE = `- weight — вес порции в граммах по м�
 const GROUPS_RULE = `- group — раздел меню, из которого взято блюдо. Выбирай блюда из разных групп.
 `;
 
+/** With limits (spec 029) the rule names them; the code still brings the pick to them. */
+const groupsRule = (limits?: RerankerInput['group_limits']) =>
+  limits
+    ? `- group — раздел меню, из которого взято блюдо. Выбирай блюда из разных групп:
+  от ${limits.minGroups} до ${limits.maxGroups} групп, не больше ${limits.perGroup} блюд из одной группы. Сначала лучшие.
+`
+    : GROUPS_RULE;
+
 export function buildRerankMessages(input: RerankerInput) {
   const maxCards = input.max_cards ?? 5;
   // Given calories, the model quotes them in every answer, so they are sent only when asked for.
@@ -174,7 +182,7 @@ ${withWeight ? WEIGHT_RULE : ''}- Если гость сам назвал, чт�
   гость о них не спрашивал.
 - Говори о блюде только то, что видно из его названия и состава. Не пиши, с какой температурой
   оно приедет и как его готовят, если этого нет в названии и составе.
-${withGroups ? GROUPS_RULE : ''}
+${withGroups ? groupsRule(input.group_limits) : ''}
 - sort в ограничениях значит, что блюда уже упорядочены: price — от самых дешёвых, calories —
   от самых лёгких. Назови первое и выбери несколько первых по порядку.
 - Пиши коротко: одно-два предложения. Выбранные блюда гость увидит карточками с названием, ценой и

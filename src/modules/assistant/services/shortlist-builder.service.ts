@@ -6,9 +6,17 @@ import {
 import { IntentResult, ProductCandidate } from '../providers/llm.provider.interface';
 import { CatalogFilters } from '../../catalog/services/catalog.service';
 import { CategoryResolverService } from '../../catalog/services/category-resolver.service';
-import { CategoryGroup, interleaveGroups } from './category-groups';
+import { CategoryGroup, GroupLimits, interleaveGroups } from './category-groups';
 
 const SHORTLIST_SIZE = 30;
+/** Upper bound of a grouped shortlist: every candidate goes into the model's prompt (spec 029). */
+const MAX_GROUPED_SHORTLIST = 60;
+
+/** Room for `perGroup` dishes of every group, never less than an ordinary shortlist. */
+export function groupedShortlistSize(groupCount: number, limits?: GroupLimits): number {
+  if (!limits) return SHORTLIST_SIZE;
+  return Math.max(SHORTLIST_SIZE, Math.min(groupCount * limits.perGroup, MAX_GROUPED_SHORTLIST));
+}
 
 export interface ShortlistResult {
   candidates: ProductCandidate[];
@@ -44,6 +52,7 @@ export class ShortlistBuilderService {
     retrievalQuery?: string,
     message?: string,
     categoryGroups: CategoryGroup[] = [],
+    groupLimits?: GroupLimits,
   ): Promise<ShortlistResult> {
     const slots = intentResult.slots;
 
@@ -92,9 +101,11 @@ export class ShortlistBuilderService {
         { ...request, query, filters },
         groups.map((g) => g.filters),
       );
-      candidates = interleaveGroups(lists, SHORTLIST_SIZE, (c) => c.product.id).map(
-        ({ item, group }) => ({ ...item, group: groups[group].label }),
-      );
+      const size = groupedShortlistSize(groups.length, groupLimits);
+      candidates = interleaveGroups(lists, size, (c) => c.product.id).map(({ item, group }) => ({
+        ...item,
+        group: groups[group].label,
+      }));
     } else {
       candidates = await this.hybridRetriever.retrieve({ ...request, query, filters });
     }
