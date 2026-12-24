@@ -147,7 +147,19 @@ const SUGGESTIONS: SuggestionSeed[] = [
     payload: {
       intent: 'product_recommendation',
       slots: { budget_max: 1000 },
-      retrieval_query: 'роллы до 1000 рублей бюджетные недорогие',
+      retrieval_query: 'недорого бюджетно сытно до 1000 рублей',
+      // With "роллы" in the query 78 rolls under 1000 ₽ filled all 30 places and the answer
+      // was rolls only (2026-12-24). Groups give each section its share; empty ones yield.
+      category_groups: [
+        { label: 'роллы', category: 'Роллы и суши' },
+        { label: 'сеты', category: 'Сеты' },
+        { label: 'ланчи и комбо', category: 'Ланчи и комбо' },
+        { label: 'ВОК', category: 'ВОК' },
+        { label: 'пицца', category: 'Пицца' },
+        { label: 'поке', category: 'Поке' },
+        { label: 'супы', category: 'Супы и салаты' },
+        { label: 'закуски', category: 'Закуски' },
+      ],
     },
     fallbackPayload: {
       reply_text: 'Не нашёл товаров до 1000 ₽ в вашем городе.',
